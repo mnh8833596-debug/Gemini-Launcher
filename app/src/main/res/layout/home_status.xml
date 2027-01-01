@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/home_status"
     android:layout_width="wrap_content"
-    android:layout_height="40dp"
+    android:layout_height="44dp"
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
@@ -37,8 +37,18 @@
         <ImageButton
             android:id="@+id/home_settings_button"
             style="@style/HomeStatusButton"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:padding="4dp"
+            android:scaleType="fitCenter"
             android:contentDescription="@string/system_settings"
-            android:src="@drawable/home_material_settings" />
+            android:src="@drawable/ic_gemini_logo" />
+
+        <ImageButton
+            android:id="@+id/home_power_button"
+            style="@style/HomeStatusButton"
+            android:contentDescription="Power Menu"
+            android:src="@drawable/ic_power_menu" />
     </LinearLayout>
 
     <com.amazon.tv.leanbacklauncher.clock.ClockView

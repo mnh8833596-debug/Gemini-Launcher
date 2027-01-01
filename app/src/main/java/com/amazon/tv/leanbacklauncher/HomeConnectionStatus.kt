@@ -71,7 +71,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private var ramValueView: TextView? = null
     private var storageValueView: TextView? = null
     private var cpuValueView: TextView? = null
-    private var screensaverView: GeminiScreensaverView? = null
+    private var screensaverContainer: FrameLayout? = null
+    private var screensaverBg: GeminiScreensaverView? = null
     private var registered = false
     private var monitorJob: Job? = null
     private var statsJob: Job? = null
@@ -101,12 +102,14 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             setOnClickListener { intent?.let(activity::startActivity) }
         }
 
+        enlargeTopClock(status)
         setupTopCenterOverlay()
         setupTopRightDate()
         setupBottomDashboard()
         setupScreensaverOverlay()
 
         status.post {
+            enlargeTopClock(status)
             val editBtn = status.findViewById<ImageButton>(R.id.home_edit_button)
             val settingsBtn = status.findViewById<ImageButton>(R.id.home_settings_button)
             val powerBtn = status.findViewById<ImageButton>(R.id.home_power_button)
@@ -124,7 +127,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                     marginStart = dp(48)
                 }
                 contentRoot.addView(pill, pillParams)
-                screensaverView?.bringToFront()
+                screensaverContainer?.bringToFront()
             }
 
             attachTooltip(editBtn) { "Edit Launcher" }
@@ -136,6 +139,18 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
 
         update()
+    }
+
+    private fun enlargeTopClock(view: View) {
+        if (view is TextClock && view.tag != DATE_TAG && view.tag != SAVER_CLOCK_TAG) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            view.typeface = Typeface.DEFAULT_BOLD
+            view.setTextColor(Color.WHITE)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                enlargeTopClock(view.getChildAt(i))
+            }
+        }
     }
 
     private fun attachTooltip(view: View?, textProvider: () -> String) {
@@ -210,7 +225,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             format12Hour = "EEEE, d MMMM yyyy"
             format24Hour = "EEEE, d MMMM yyyy"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
             isFocusable = false
             isClickable = false
@@ -221,7 +236,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.END
         ).apply {
-            topMargin = dp(62)
+            topMargin = dp(44)
             marginEnd = dp(50)
         }
         contentRoot.addView(dateClock, params)
@@ -231,7 +246,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         contentRoot.findViewWithTag<View>(SCREENSAVER_TAG)?.let { contentRoot.removeView(it) }
 
-        val saver = GeminiScreensaverView(activity).apply {
+        val container = FrameLayout(activity).apply {
             tag = SCREENSAVER_TAG
             visibility = View.GONE
             isFocusable = true
@@ -248,14 +263,70 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             }
         }
 
+        val bg = GeminiScreensaverView(activity).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val clockBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isFocusable = false
+            isClickable = false
+        }
+
+        val bigClock = TextClock(activity).apply {
+            tag = SAVER_CLOCK_TAG
+            format12Hour = "h:mm:ss"
+            format24Hour = "h:mm:ss"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 112f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0.03f
+            setShadowLayer(16f, 0f, 5f, Color.BLACK)
+            gravity = Gravity.CENTER
+            isFocusable = false
+            isClickable = false
+        }
+
+        val bigDate = TextClock(activity).apply {
+            tag = SAVER_CLOCK_TAG
+            format12Hour = "EEEE, d MMMM yyyy"
+            format24Hour = "EEEE, d MMMM yyyy"
+            setTextColor(Color.parseColor("#F0FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setShadowLayer(10f, 0f, 3f, Color.BLACK)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+            isFocusable = false
+            isClickable = false
+        }
+
+        clockBox.addView(bigClock)
+        clockBox.addView(bigDate)
+
+        container.addView(bg)
+        container.addView(
+            clockBox,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
         contentRoot.addView(
-            saver,
+            container,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        screensaverView = saver
+        screensaverContainer = container
+        screensaverBg = bg
     }
 
     private fun getScreensaverDelayMs(): Long {
@@ -268,30 +339,31 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun showScreensaver() {
-        val saver = screensaverView ?: return
+        val container = screensaverContainer ?: return
+        val bg = screensaverBg ?: return
         dismissTooltip()
-        saver.setPureBlackMode(isBlackScreensaver())
-        saver.bringToFront()
-        saver.alpha = 0f
-        saver.visibility = View.VISIBLE
-        saver.keepScreenOn = true
-        saver.startMotion()
-        saver.requestFocus()
-        saver.animate().alpha(1f).setDuration(600L).start()
+        bg.setPureBlackMode(isBlackScreensaver())
+        container.bringToFront()
+        container.alpha = 0f
+        container.visibility = View.VISIBLE
+        container.keepScreenOn = true
+        bg.startMotion()
+        container.requestFocus()
+        container.animate().alpha(1f).setDuration(600L).start()
     }
 
     fun hideScreensaver(): Boolean {
-        val saver = screensaverView ?: return false
-        if (saver.visibility != View.VISIBLE) return false
-        saver.keepScreenOn = false
-        saver.stopMotion()
-        saver.visibility = View.GONE
+        val container = screensaverContainer ?: return false
+        if (container.visibility != View.VISIBLE) return false
+        container.keepScreenOn = false
+        screensaverBg?.stopMotion()
+        container.visibility = View.GONE
         activity.findViewById<View>(R.id.main_list_view)?.requestFocus()
         resetIdleTimer()
         return true
     }
 
-    fun isScreensaverShowing(): Boolean = screensaverView?.visibility == View.VISIBLE
+    fun isScreensaverShowing(): Boolean = screensaverContainer?.visibility == View.VISIBLE
 
     private fun resetIdleTimer() {
         idleJob?.cancel()
@@ -665,7 +737,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
         if (focusListener == null && contentRoot != null) {
             focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-                if (newFocus != screensaverView) {
+                if (newFocus != screensaverContainer) {
                     resetIdleTimer()
                 }
             }
@@ -692,11 +764,11 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         statsJob = null
         idleJob?.cancel()
         idleJob = null
-        screensaverView?.apply {
+        screensaverContainer?.apply {
             keepScreenOn = false
-            stopMotion()
             visibility = View.GONE
         }
+        screensaverBg?.stopMotion()
     }
 
     private fun startMonitoring() {
@@ -1097,6 +1169,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         private const val DATE_TAG = "gemini_top_right_date"
         private const val DASHBOARD_TAG = "gemini_bottom_dashboard"
         private const val SCREENSAVER_TAG = "gemini_animated_screensaver"
+        private const val SAVER_CLOCK_TAG = "gemini_saver_clock"
         private const val KEY_SCREENSAVER_MINUTES = "gemini_screensaver_minutes"
         private const val KEY_SCREENSAVER_BLACK = "gemini_screensaver_black"
         private val COLOR_GREEN = Color.parseColor("#34C759")

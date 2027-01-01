@@ -423,8 +423,9 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
         homeConnectionStatus = HomeConnectionStatus(this)
         mListView?.let { grid ->
+            val centerOffset = (90 * resources.displayMetrics.density).toInt()
             (grid.layoutParams as ViewGroup.MarginLayoutParams).topMargin =
-                resources.getDimensionPixelSize(R.dimen.home_navigation_height)
+                resources.getDimensionPixelSize(R.dimen.home_navigation_height) + centerOffset
             grid.focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ITEM
             grid.setPaddingRelative(grid.paddingStart,
                 resources.getDimensionPixelSize(R.dimen.home_first_row_top),
@@ -725,23 +726,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                     startEditMode(4)
                 }
             }
-            if (!mStartingEditMode) {
-                if (!hasWindowFocus() || intent?.getBooleanExtra(
-                        "com.android.systemui.recents.tv.RecentsTvActivity.RECENTS_HOME_INTENT_EXTRA",
-                        false
-                    ) == true
-                ) {
-                    if (!mLaunchAnimation.isScheduled) {
-                        resetLauncherState(false)
-                        initializeHomeEntranceAnimation()
-                    }
-                } else if (!dismissLauncher()) {
-                    resetLauncherState(true)
-                }
-            }
-        } else if (!mLaunchAnimation.isInitialized && !mLaunchAnimation.isScheduled) {
-            resetLauncherState(false)
-            initializeHomeEntranceAnimation()
         }
     }
 
@@ -771,44 +755,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             if (smooth) mListView?.setSelectedPositionSmooth(0) else mListView?.selectedPosition = 0
             return
         }
-        val currIndex = mListView!!.selectedPosition
-        var notifIndex = homeAdapter!!.getRecommendationRowIndex()
-        mListView?.adapter?.let {
-            notifIndex = (it.itemCount - 1).coerceAtMost(notifIndex)
-        }
-        if (notifIndex != -1 && currIndex != notifIndex) {
-            if (smooth) {
-                mListView?.setSelectedPositionSmooth(notifIndex)
-            } else {
-                mListView?.selectedPosition = notifIndex
-                val focusedChild = mListView?.focusedChild
-                focusedChild?.let { child ->
-                    val focusedPosition = mListView?.getChildAdapterPosition(child)
-                    if (focusedPosition == notifIndex) {
-                        child.clearFocus()
-                    }
-                }
-            }
-            if (!(mShyMode || mNotificationsView == null)) {
-                mNotificationsView?.setIgnoreNextActivateBackgroundChange()
-            }
-        } else if (notifIndex == -1) {
-            val rowTypes = intArrayOf(7, 9, 8, 4, 3)
-            for (type in rowTypes) {
-                var rowIndex = homeAdapter?.getRowIndex(type) ?: -1
-                mListView?.adapter?.let {
-                    rowIndex = (it.itemCount - 1).coerceAtMost(rowIndex)
-                }
-                if (rowIndex != -1) {
-                    if (smooth) {
-                        mListView?.setSelectedPositionSmooth(rowIndex)
-                    } else {
-                        mListView?.selectedPosition = rowIndex
-                    }
-                    break
-                }
-            }
-        }
         mLaunchAnimation.cancel()
     }
 
@@ -829,25 +775,9 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         homeConnectionStatus?.start()
         mResetAfterIdleEnabled = false
         setShyMode(!isBackgroundVisibleBehind, true)
-
-        wallpaperView?.resetBackground()
-        homeAdapter?.refreshAdapterData()
+        homeScene.alpha = 1.0f
         if (mKeepUiReset) {
             resetLauncherState(false)
-        }
-
-        if (!mStartingEditMode) {
-            if (!mLaunchAnimation.isInitialized) {
-                mLaunchAnimation.init(
-                    if (homeNavigation != null) HomeTransitionAnimator(homeScene, true) else LauncherReturnAnimator(
-                        mListView,
-                        mLaunchAnimation.lastKnownEpicenter,
-                        homeAdapter!!.rowHeaders,
-                        mHomeScreenView
-                    ), mRefreshHomeAdapter, 32.toByte()
-                )
-            }
-            mLaunchAnimation.schedule<LauncherReturnAnimator>()
         }
         mStartingEditMode = false
     }
@@ -858,12 +788,12 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         var forceResort = true
 
         super.onResume()
+        homeScene.alpha = 1.0f
 
         if (RowPreferences.areRecommendationsEnabled(this)) {
             startService(Intent(this, NotificationListenerMonitor::class.java))
         }
         initializeWeather()
-        homeNavigation?.refreshApps()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             jellyfinCardsJob = lifecycleScope.launch(Dispatchers.IO) {
                 while (isActive) {
@@ -904,15 +834,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         mHandler.sendEmptyMessageDelayed(3, mResetPeriod.toLong())
         mHandler.sendEmptyMessageDelayed(7, 2000)
 
-        if (mLaunchAnimation.isFinished) {
-            mLaunchAnimation.reset()
-        }
-        if (mLaunchAnimation.isInitialized) {
-            mLaunchAnimation.reset()
-        }
-        if (mLaunchAnimation.isScheduled) {
-            primeAnimationAfterLayout()
-        }
+        mLaunchAnimation.reset()
         mPauseAnimation.reset()
 
         if (isInEditMode) {
@@ -926,12 +848,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             mEditModeAnimation.start()
         }
         mUninstallRequested = false
-
-        if (homeNavigation != null) {
-            overridePendingTransition(R.anim.home_window_hold, R.anim.app_close_exit)
-        } else {
-            overridePendingTransition(R.anim.home_fade_in_top, R.anim.home_fade_out_bottom)
-        }
+        overridePendingTransition(0, 0)
 
         if (!(homeAdapter == null || homeAdapter!!.isUiVisible || mDelayFirstRecommendationsVisible)) {
             homeAdapter?.onUiVisible()
@@ -964,13 +881,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                 0.toByte()
             )
             mEditModeAnimation.start()
-        }
-        if (homeNavigation == null || !mLaunchAnimation.isFinished) {
-            mPauseAnimation.init(
-                if (homeNavigation != null) HomeTransitionAnimator(homeScene, false)
-                else LauncherPauseAnimator(mListView), null, 0.toByte()
-            )
-            mPauseAnimation.start()
         }
         if (homeAdapter != null && homeAdapter!!.isUiVisible) {
             homeAdapter?.onUiInvisible()
@@ -1201,67 +1111,17 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         color: Int,
         onCompleteCallback: Runnable
     ) {
-        if (!mLaunchAnimation.isPrimed && !mLaunchAnimation.isRunning && !mLaunchAnimation.isFinished) {
-            getBoundsOnScreen(view, mLaunchAnimation.lastKnownEpicenter)
-            if (translucent) {
-                onCompleteCallback.run()
-                return
-            }
-            val animation: ForwardingAnimatorSet = if (homeNavigation != null) {
-                HomeTransitionAnimator(homeScene, false)
-            } else if (view is NotificationCardView) {
-                NotificationLaunchAnimator(
-                    mListView,
-                    view,
-                    mLaunchAnimation.lastKnownEpicenter,
-                    findViewById<View>(R.id.click_circle_layer) as ImageView,
-                    color,
-                    homeAdapter!!.rowHeaders,
-                    mHomeScreenView
-                )
-            } else {
-                LauncherLaunchAnimator(
-                    mListView,
-                    view,
-                    mLaunchAnimation.lastKnownEpicenter,
-                    findViewById<View>(R.id.click_circle_layer) as ImageView,
-                    color,
-                    homeAdapter!!.rowHeaders,
-                    mHomeScreenView
-                )
-            }
-            mLaunchAnimation.init(animation, {
-                onCompleteCallback.run()
-                if (homeNavigation != null) {
-                    overridePendingTransition(R.anim.app_open_enter, R.anim.home_window_hold)
-                    homeScene.postDelayed({
-                        if (hasWindowFocus() && !isFinishing && mLaunchAnimation.isFinished) {
-                            recoverFromFailedLaunch()
-                        }
-                    }, 600)
-                }
-            }, 0.toByte())
-            mLaunchAnimation.start()
-        }
+        onCompleteCallback.run()
     }
 
     private val homeScene: View get() = findViewById(R.id.home_scene)
 
     private fun initializeHomeEntranceAnimation() {
-        if (homeNavigation != null) {
-            mLaunchAnimation.init(HomeTransitionAnimator(homeScene, true), mRefreshHomeAdapter, 32.toByte())
-        } else {
-            mLaunchAnimation.init(
-                MassSlideAnimator.Builder(mListView)
-                    .setDirection(MassSlideAnimator.Direction.SLIDE_IN)
-                    .setFade(mFadeDismissAndSummonAnimations)
-                    .build(), mRefreshHomeAdapter, 32.toByte()
-            )
-        }
     }
 
     fun recoverFromFailedLaunch() {
-        if (homeNavigation != null) mLaunchAnimation.reset()
+        mLaunchAnimation.reset()
+        homeScene.alpha = 1.0f
     }
 
     val isLaunchAnimationInProgress: Boolean

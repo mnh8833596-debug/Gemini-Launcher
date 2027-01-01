@@ -97,7 +97,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             attachTooltip(settingsBtn) { "System Settings" }
             attachTooltip(powerBtn) { "Power" }
 
-            settingsBtn?.setOnClickListener { openSystemSettings() }
+            settingsBtn?.setOnClickListener { showSystemSettingsMenu() }
             powerBtn?.setOnClickListener { showPowerMenu() }
         }
 
@@ -134,11 +134,41 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
     }
 
-    private fun openSystemSettings() {
-        runRootCommand(
-            "am start -n com.amazon.tv.settings.v2/.tv.device.DeviceActivity",
-            "Opening Settings..."
+    private fun showSystemSettingsMenu() {
+        val options = arrayOf(
+            "Display & Sounds",
+            "Applications",
+            "My Fire TV",
+            "Network & Wi-Fi",
+            "Remotes & Bluetooth"
         )
+        AlertDialog.Builder(activity)
+            .setTitle("System Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runRootCommand(
+                        "am start -n com.amazon.tv.settings.v2/.tv.display_sounds.DisplayAndSoundsActivity",
+                        "Opening Display & Sounds..."
+                    )
+                    1 -> runRootCommand(
+                        "am start -n com.amazon.tv.settings.v2/.tv.applications.ApplicationsActivity",
+                        "Opening Applications..."
+                    )
+                    2 -> runRootCommand(
+                        "am start -n com.amazon.tv.settings.v2/.tv.device.DeviceActivity",
+                        "Opening My Fire TV..."
+                    )
+                    3 -> runRootCommand(
+                        "am start -n com.amazon.tv.settings.v2/.tv.network.NetworkActivity",
+                        "Opening Network..."
+                    )
+                    4 -> runRootCommand(
+                        "am start -n com.amazon.tv.settings.v2/.tv.controllers_bluetooth_devices.ControllersAndBluetoothActivity",
+                        "Opening Bluetooth..."
+                    )
+                }
+            }
+            .show()
     }
 
     private fun showPowerMenu() {

@@ -8,12 +8,10 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.provider.Settings
-import android.text.format.DateFormat
 import android.util.AttributeSet
 import android.widget.TextClock
 import androidx.core.content.res.ResourcesCompat
 import com.amazon.tv.leanbacklauncher.R
-import java.text.SimpleDateFormat
 
 class ClockView @JvmOverloads constructor(
     context: Context?,
@@ -22,6 +20,7 @@ class ClockView @JvmOverloads constructor(
 ) : TextClock(context, attrs, defStyleAttr) {
     private val mFormatChangeObserver: ContentObserver
     private val mIntentReceiver: BroadcastReceiver
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         registerObserver()
@@ -52,9 +51,7 @@ class ClockView @JvmOverloads constructor(
     }
 
     private fun updatePatterns() {
-        val formatString =
-            (DateFormat.getTimeFormat(context) as SimpleDateFormat).toPattern().replace("a", "")
-                .trim { it <= ' ' }
+        val formatString = "h:mm a"
         format12Hour = formatString
         format24Hour = formatString
     }

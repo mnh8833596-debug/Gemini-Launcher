@@ -35,10 +35,12 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.PreferenceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,13 +59,15 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val connectivity = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val bluetooth = (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+    private val prefs by lazy { PreferenceManager.getDefaultSharedPreferences(activity) }
+
     private var wifiButton: ImageButton? = null
     private var bluetoothButton: ImageButton? = null
     private var statusDotContainer: FrameLayout? = null
     private var statusDot: View? = null
     private var vpnLockContainer: FrameLayout? = null
     private var vpnLockView: LockIconView? = null
-    private var topTooltipView: TextView? = null
+    private var activePopup: PopupWindow? = null
     private var ramValueView: TextView? = null
     private var storageValueView: TextView? = null
     private var cpuValueView: TextView? = null
@@ -134,6 +138,69 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         update()
     }
 
+    private fun attachTooltip(view: View?, textProvider: () -> String) {
+        view ?: return
+        val existing = view.onFocusChangeListener
+        view.setOnFocusChangeListener { v, hasFocus ->
+            existing?.onFocusChange(v, hasFocus)
+            if (hasFocus) {
+                showTooltipUnder(v, textProvider())
+            } else {
+                v.post {
+                    val focused = activity.currentFocus
+                    if (focused != statusDotContainer &&
+                        focused != vpnLockContainer &&
+                        focused?.id != R.id.home_edit_button &&
+                        focused?.id != R.id.home_settings_button &&
+                        focused?.id != R.id.home_power_button
+                    ) {
+                        dismissTooltip()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showTooltipUnder(anchor: View, text: String) {
+        if (!anchor.isAttachedToWindow || activity.isFinishing) return
+        dismissTooltip()
+        val tv = TextView(activity).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#E6181C24"))
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
+            }
+        }
+        val popup = PopupWindow(
+            tv,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isTouchable = false
+            isFocusable = false
+            try {
+                popup.showAsDropDown(anchor, 0, dp(6))
+            } catch (_: Throwable) {
+            }
+        }
+        activePopup = popup
+    }
+
+    private fun dismissTooltip() {
+        try {
+            activePopup?.dismiss()
+        } catch (_: Throwable) {
+        }
+        activePopup = null
+    }
+
     private fun setupTopRightDate() {
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         contentRoot.findViewWithTag<View>(DATE_TAG)?.let { contentRoot.removeView(it) }
@@ -142,8 +209,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             tag = DATE_TAG
             format12Hour = "EEEE, d MMMM yyyy"
             format24Hour = "EEEE, d MMMM yyyy"
-            setTextColor(Color.parseColor("#CCFFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             isFocusable = false
             isClickable = false
@@ -154,7 +221,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.END
         ).apply {
-            topMargin = dp(58)
+            topMargin = dp(62)
             marginEnd = dp(50)
         }
         contentRoot.addView(dateClock, params)
@@ -171,11 +238,13 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             isFocusableInTouchMode = true
             isClickable = true
             setOnClickListener { hideScreensaver() }
-            setOnKeyListener { _, _, event ->
+            setOnKeyListener { _, keyCode, event ->
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     hideScreensaver()
+                    keyCode == KeyEvent.KEYCODE_BACK
+                } else {
+                    false
                 }
-                true
             }
         }
 
@@ -189,64 +258,90 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         screensaverView = saver
     }
 
+    private fun getScreensaverDelayMs(): Long {
+        val minutes = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5).coerceIn(1, 60)
+        return minutes * 60_000L
+    }
+
+    private fun isBlackScreensaver(): Boolean {
+        return prefs.getBoolean(KEY_SCREENSAVER_BLACK, false)
+    }
+
     private fun showScreensaver() {
         val saver = screensaverView ?: return
-        if (saver.visibility == View.VISIBLE) return
+        dismissTooltip()
+        saver.setPureBlackMode(isBlackScreensaver())
         saver.bringToFront()
         saver.alpha = 0f
         saver.visibility = View.VISIBLE
         saver.keepScreenOn = true
         saver.startMotion()
         saver.requestFocus()
-        saver.animate().alpha(1f).setDuration(800L).start()
+        saver.animate().alpha(1f).setDuration(600L).start()
     }
 
-    private fun hideScreensaver() {
-        val saver = screensaverView ?: return
-        if (saver.visibility != View.VISIBLE) return
+    fun hideScreensaver(): Boolean {
+        val saver = screensaverView ?: return false
+        if (saver.visibility != View.VISIBLE) return false
         saver.keepScreenOn = false
         saver.stopMotion()
         saver.visibility = View.GONE
         activity.findViewById<View>(R.id.main_list_view)?.requestFocus()
         resetIdleTimer()
+        return true
     }
+
+    fun isScreensaverShowing(): Boolean = screensaverView?.visibility == View.VISIBLE
 
     private fun resetIdleTimer() {
         idleJob?.cancel()
+        val delayMs = getScreensaverDelayMs()
         idleJob = activity.lifecycleScope.launch {
-            delay(120_000L)
+            delay(delayMs)
             showScreensaver()
         }
     }
 
-    private fun attachTooltip(view: View?, textProvider: () -> String) {
-        view ?: return
-        val existing = view.onFocusChangeListener
-        view.setOnFocusChangeListener { v, hasFocus ->
-            existing?.onFocusChange(v, hasFocus)
-            if (hasFocus) {
-                showTooltip(textProvider())
-            } else {
-                v.post {
-                    val focused = activity.currentFocus
-                    if (focused != statusDotContainer &&
-                        focused != vpnLockContainer &&
-                        focused?.id != R.id.home_edit_button &&
-                        focused?.id != R.id.home_settings_button &&
-                        focused?.id != R.id.home_power_button
-                    ) {
-                        topTooltipView?.visibility = View.GONE
+    private fun showScreensaverMenu() {
+        val currentMin = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5)
+        val styleLabel = if (isBlackScreensaver()) "Pure Black (#000000)" else "Gemini Animated Colors"
+        val items = arrayOf(
+            "Run Now",
+            "Set Delay (Current: ${currentMin} min)",
+            "Style: $styleLabel"
+        )
+        AlertDialog.Builder(activity)
+            .setTitle("Screensaver")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showScreensaver()
+                    1 -> showScreensaverDelayDialog()
+                    2 -> {
+                        val nextBlack = !isBlackScreensaver()
+                        prefs.edit().putBoolean(KEY_SCREENSAVER_BLACK, nextBlack).apply()
+                        Toast.makeText(
+                            activity,
+                            if (nextBlack) "Screensaver: Pure Black" else "Screensaver: Gemini Animated",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
-        }
+            .show()
     }
 
-    private fun showTooltip(text: String) {
-        topTooltipView?.apply {
-            this.text = text
-            visibility = View.VISIBLE
-        }
+    private fun showScreensaverDelayDialog() {
+        val minutesList = intArrayOf(2, 5, 10, 15, 30)
+        val labels = arrayOf("2 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes")
+        AlertDialog.Builder(activity)
+            .setTitle("Screensaver Delay")
+            .setItems(labels) { _, index ->
+                val chosen = minutesList[index]
+                prefs.edit().putInt(KEY_SCREENSAVER_MINUTES, chosen).apply()
+                resetIdleTimer()
+                Toast.makeText(activity, "Delay set to $chosen min", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showSystemSettingsMenu() {
@@ -292,7 +387,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             .setTitle("Power Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showScreensaver()
+                    0 -> showScreensaverMenu()
                     1 -> runRootCommand(
                         "settings put global hdmi_control_enabled 1; " +
                             "settings put global hdmi_control_auto_device_off_enabled 1; " +
@@ -314,15 +409,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         contentRoot.findViewWithTag<View>(OVERLAY_TAG)?.let { contentRoot.removeView(it) }
 
-        val wrapper = LinearLayout(activity).apply {
-            tag = OVERLAY_TAG
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            clipChildren = false
-            clipToPadding = false
-        }
-
         val iconsRow = LinearLayout(activity).apply {
+            tag = OVERLAY_TAG
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
@@ -377,29 +465,6 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         iconsRow.addView(dotBox)
         iconsRow.addView(lockBox)
 
-        val tooltip = TextView(activity).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), dp(3), dp(10), dp(3))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#D9181C24"))
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
-            }
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(4)
-            }
-        }
-
-        wrapper.addView(iconsRow)
-        wrapper.addView(tooltip)
-
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -408,12 +473,11 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             topMargin = dp(14)
         }
 
-        contentRoot.addView(wrapper, params)
+        contentRoot.addView(iconsRow, params)
         statusDotContainer = dotBox
         statusDot = dot
         vpnLockContainer = lockBox
         vpnLockView = lock
-        topTooltipView = tooltip
     }
 
     private fun createPillFocusSelector(): StateListDrawable {
@@ -613,6 +677,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     fun stop() {
+        dismissTooltip()
         if (registered) {
             activity.unregisterReceiver(receiver)
             registered = false
@@ -802,9 +867,9 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun refreshActiveTooltip() {
-        when (activity.currentFocus) {
-            statusDotContainer -> showTooltip(netStatusText)
-            vpnLockContainer -> showTooltip(vpnStatusText)
+        when (val focus = activity.currentFocus) {
+            statusDotContainer -> focus?.let { showTooltipUnder(it, netStatusText) }
+            vpnLockContainer -> focus?.let { showTooltipUnder(it, vpnStatusText) }
         }
     }
 
@@ -927,10 +992,17 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private class GeminiScreensaverView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var phase = 0f
+        private var pureBlack = false
         private var animator: ValueAnimator? = null
+
+        fun setPureBlackMode(black: Boolean) {
+            pureBlack = black
+            invalidate()
+        }
 
         fun startMotion() {
             animator?.cancel()
+            if (pureBlack) return
             animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
                 duration = 16_000L
                 repeatCount = ValueAnimator.INFINITE
@@ -953,6 +1025,11 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
+
+            if (pureBlack) {
+                canvas.drawColor(Color.BLACK)
+                return
+            }
 
             canvas.drawColor(Color.parseColor("#070B14"))
 
@@ -1020,6 +1097,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         private const val DATE_TAG = "gemini_top_right_date"
         private const val DASHBOARD_TAG = "gemini_bottom_dashboard"
         private const val SCREENSAVER_TAG = "gemini_animated_screensaver"
+        private const val KEY_SCREENSAVER_MINUTES = "gemini_screensaver_minutes"
+        private const val KEY_SCREENSAVER_BLACK = "gemini_screensaver_black"
         private val COLOR_GREEN = Color.parseColor("#34C759")
         private val COLOR_ORANGE = Color.parseColor("#FF9500")
         private val COLOR_RED = Color.parseColor("#FF3B30")

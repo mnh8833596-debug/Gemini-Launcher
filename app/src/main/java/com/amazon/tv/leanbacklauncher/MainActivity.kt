@@ -278,7 +278,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                     }
 
                     6 -> {
-                        activity.bindHomeStatus()
                         return
                     }
 
@@ -439,7 +438,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         setShyMode(shy = !mShyMode, changeWallpaper = true)
 
         mFadeDismissAndSummonAnimations = resources.getBoolean(R.bool.app_launch_animation_fade)
-        mKeepUiReset = true
+        mKeepUiReset = false
         homeAdapter?.onInitUi()
         mEventLogger = LeanbackLauncherEventLogger.getInstance(appContext)
 
@@ -699,6 +698,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
     public override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        homeConnectionStatus?.hideScreensaver()
         homeNavigation?.showHome(restoreFocus = false)
         var exitingEditMode = false
         if (isInEditMode) {
@@ -774,11 +774,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         super.onStart()
         homeConnectionStatus?.start()
         mResetAfterIdleEnabled = false
-        setShyMode(!isBackgroundVisibleBehind, true)
         homeScene.alpha = 1.0f
-        if (mKeepUiReset) {
-            resetLauncherState(false)
-        }
         mStartingEditMode = false
     }
 
@@ -803,23 +799,11 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             }
         }
 
-        val shyChanged = setShyMode(!isBackgroundVisibleBehind, true)
-
         if (!getInstance(applicationContext)!!.checkIfResortingIsNeeded() || isInEditMode) {
             forceResort = false
         }
         homeAdapter?.sortRowsIfNeeded(forceResort)
         WallpaperInstaller.getInstance(this)?.installWallpaperIfNeeded()
-        wallpaperView?.shynessMode = mShyMode
-        if (shyChanged) {
-            wallpaperView?.resetBackground()
-        }
-        if (mShyMode) {
-            refreshRecommendationBackground()
-        }
-        if (!mHandler.hasMessages(6)) {
-            mHandler.sendEmptyMessage(6)
-        }
         for (i in mIdleListeners.indices) {
             mIdleListeners[i].onVisibilityChange(true)
         }
@@ -897,7 +881,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         if (isInEditMode) {
             setEditMode(editMode = false, useAnimation = false)
         }
-        setShyMode(shy = false, changeWallpaper = false)
 
         homeAdapter?.sortRowsIfNeeded(false)
         mPauseAnimation.reset()

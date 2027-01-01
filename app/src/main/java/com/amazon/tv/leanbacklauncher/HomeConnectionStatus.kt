@@ -1,5 +1,7 @@
 package com.amazon.tv.leanbacklauncher
 
+import android.app.ActivityManager
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -9,10 +11,14 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Environment
+import android.os.Process
+import android.os.StatFs
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,6 +28,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,8 +37,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 @Suppress("DEPRECATION")
 internal class HomeConnectionStatus(private val activity: MainActivity) {
@@ -42,8 +51,12 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private var bluetoothButton: ImageButton? = null
     private var statusDot: View? = null
     private var vpnBadge: TextView? = null
+    private var ramValueView: TextView? = null
+    private var storageValueView: TextView? = null
+    private var cpuValueView: TextView? = null
     private var registered = false
     private var monitorJob: Job? = null
+    private var statsJob: Job? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -64,8 +77,44 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                 View.VISIBLE else View.GONE
             setOnClickListener { intent?.let(activity::startActivity) }
         }
+
+        status.findViewById<ImageButton>(R.id.home_settings_button)?.setOnClickListener {
+            openSystemSettings()
+        }
+
+        status.findViewById<ImageButton>(R.id.home_power_button)?.setOnClickListener {
+            showPowerMenu()
+        }
+
         setupTopCenterOverlay()
+        setupBottomDashboard()
         update()
+    }
+
+    private fun openSystemSettings() {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            runRootCommand("am start -a android.settings.SETTINGS", "Opening Settings...")
+        }
+    }
+
+    private fun showPowerMenu() {
+        val options = arrayOf("Sleep", "Reboot", "Reboot to Recovery", "Restart Launcher")
+        AlertDialog.Builder(activity)
+            .setTitle("Power Menu")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runRootCommand("input keyevent 223", "Sleeping...")
+                    1 -> runRootCommand("reboot", "Rebooting...")
+                    2 -> runRootCommand("reboot recovery", "Rebooting to Recovery...")
+                    3 -> {
+                        activity.finishAffinity()
+                        Process.killProcess(Process.myPid())
+                    }
+                }
+            }
+            .show()
     }
 
     private fun setupTopCenterOverlay() {
@@ -122,6 +171,140 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         vpnBadge = badge
     }
 
+    private fun setupBottomDashboard() {
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        contentRoot.findViewWithTag<View>(DASHBOARD_TAG)?.let { contentRoot.removeView(it) }
+
+        val bar = LinearLayout(activity).apply {
+            tag = DASHBOARD_TAG
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        val ramPair = createStatCard("RAM", "Loading...", "Clear RAM") {
+            runRootCommand("sync && echo 3 > /proc/sys/vm/drop_caches", "RAM Cleared")
+            updateSystemStats()
+        }
+        ramValueView = ramPair.second
+
+        val storagePair = createStatCard("STORAGE", "Loading...", "Clear Cache") {
+            runRootCommand("rm -rf /data/data/*/cache/* /sdcard/Android/data/*/cache/*", "Cache Cleared")
+            updateSystemStats()
+        }
+        storageValueView = storagePair.second
+
+        val cpuPair = createStatCard("CPU TEMP", "Loading...", "Kill Background") {
+            runRootCommand("am kill-all", "Background Apps Killed")
+            updateSystemStats()
+        }
+        cpuValueView = cpuPair.second
+
+        bar.addView(ramPair.first)
+        bar.addView(storagePair.first)
+        bar.addView(cpuPair.first)
+
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = dp(24)
+        }
+
+        contentRoot.addView(bar, params)
+    }
+
+    private fun createStatCard(
+        title: String,
+        initialValue: String,
+        actionHint: String,
+        onClick: () -> Unit
+    ): Pair<LinearLayout, TextView> {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = createCardSelector()
+            setPadding(dp(22), dp(14), dp(22), dp(14))
+            layoutParams = LinearLayout.LayoutParams(dp(200), dp(88)).apply {
+                marginStart = dp(10)
+                marginEnd = dp(10)
+            }
+            setOnClickListener { onClick() }
+        }
+
+        val titleTv = TextView(activity).apply {
+            text = title
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+
+        val valueTv = TextView(activity).apply {
+            text = initialValue
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(2))
+        }
+
+        val hintTv = TextView(activity).apply {
+            text = actionHint
+            setTextColor(Color.parseColor("#669DF6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            gravity = Gravity.CENTER
+        }
+
+        card.addView(titleTv)
+        card.addView(valueTv)
+        card.addView(hintTv)
+        return Pair(card, valueTv)
+    }
+
+    private fun createCardSelector(): StateListDrawable {
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor("#CC141414"))
+            setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        }
+        val focused = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor("#E61F2937"))
+            setStroke(dp(2), Color.parseColor("#4285F4"))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun runRootCommand(cmd: String, toastMsg: String) {
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            val ok = try {
+                val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+                proc.waitFor() == 0
+            } catch (_: Exception) {
+                false
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    activity,
+                    if (ok) toastMsg else "Root permission required",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     fun start() {
         if (!registered) {
             val filter = IntentFilter().apply {
@@ -145,6 +328,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
         monitorJob?.cancel()
         monitorJob = null
+        statsJob?.cancel()
+        statsJob = null
     }
 
     private fun startMonitoring() {
@@ -155,6 +340,69 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                 delay(30_000L)
             }
         }
+        statsJob?.cancel()
+        statsJob = activity.lifecycleScope.launch {
+            while (isActive) {
+                updateSystemStats()
+                delay(5_000L)
+            }
+        }
+    }
+
+    private fun updateSystemStats() {
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            val ramText = readRamText()
+            val storageText = readStorageText()
+            val cpuText = readCpuTempText()
+            withContext(Dispatchers.Main) {
+                ramValueView?.text = ramText
+                storageValueView?.text = storageText
+                cpuValueView?.text = cpuText
+            }
+        }
+    }
+
+    private fun readRamText(): String {
+        return try {
+            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return "--"
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val totalGb = mi.totalMem / (1024.0 * 1024.0 * 1024.0)
+            val usedGb = (mi.totalMem - mi.availMem) / (1024.0 * 1024.0 * 1024.0)
+            String.format(Locale.US, "%.1f / %.1f GB", usedGb, totalGb)
+        } catch (_: Exception) {
+            "--"
+        }
+    }
+
+    private fun readStorageText(): String {
+        return try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+            val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
+            String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb)
+        } catch (_: Exception) {
+            "--"
+        }
+    }
+
+    private fun readCpuTempText(): String {
+        val paths = listOf(
+            "/sys/class/thermal/thermal_zone0/temp",
+            "/sys/class/thermal/thermal_zone1/temp",
+            "/sys/devices/virtual/thermal/thermal_zone0/temp"
+        )
+        for (path in paths) {
+            try {
+                val raw = File(path).readText().trim().toFloatOrNull() ?: continue
+                val celsius = if (raw > 1000f) raw / 1000f else raw
+                if (celsius in 10f..120f) {
+                    return String.format(Locale.US, "%.0f°C", celsius)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return "--°C"
     }
 
     private fun triggerImmediateCheck() {
@@ -265,6 +513,26 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             conn?.disconnect()
         }
     }
+
+    private fun update() {
+        wifiButton?.takeIf { it.visibility == View.VISIBLE }?.apply {
+            val wifiEnabled = try { wifi?.isWifiEnabled == true } catch (_: SecurityException) { false }
+            val info = try { wifi?.connectionInfo } catch (_: SecurityException) { null }
+            val connected = wifiEnabled && try {
+                connectivity?.getNetworkInfo(ConnectivityManager.TYPE_WIFI)?.isConnected == true
+            } catch (_: SecurityException) { false }
+            if (connected && info != null) {
+                val level = WifiManager.calculateSignalLevel(info.rssi, WIFI_ICONS.size)
+                setImageResource(WIFI_ICONS[level])
+                contentDescription = activity.getString(R.string.home_wifi_signal, level, WIFI_ICONS.lastIndex)
+            } else {
+                setImageResource(R.drawable.home_material_wifi_off)
+                contentDescription = activity.getString(
+                    if (wifiEnabled) R.string.home_wifi_disconnected else R.string.home_wifi_disabled
+                )
+            }
+        }
+        bluetoothButton?.takeIf { it.visibi
 
     private fun update() {
         wifiButton?.takeIf { it.visibility == View.VISIBLE }?.apply {

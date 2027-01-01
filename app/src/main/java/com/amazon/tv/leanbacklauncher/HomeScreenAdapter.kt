@@ -68,8 +68,6 @@ class HomeScreenAdapter(
         val recommendationsAdapter: NotificationsAdapter? = null
     val forYouAdapter: NotificationsAdapter? = null
     private val recommendationAdapters = emptyList<NotificationsAdapter>()
-,
-    )
     private val mScrollManager: HomeScrollManager = Preconditions.checkNotNull(scrollMgr)
     private val mVisRowsList: ArrayList<HomeScreenRow> = ArrayList<HomeScreenRow>(7)
     private val mNotificationsAdapter: RecyclerView.Adapter<*>? = null
@@ -158,22 +156,7 @@ class HomeScreenAdapter(
 
          {
             buildRow(
-                RowType.NOTIFICATIONS,
-                position++,
-                res.getString(R.string.row_continue_title),
-                null,
-                null,
-                R.dimen.home_scroll_size_notifications,
-                false
-            )
-        }
-        if (forYouAdapter != null) {
-            buildRow(
-                RowType.FOR_YOU, position++, res.getString(R.string.modern_home_recommendations),
-                null, null, R.dimen.home_scroll_size_notifications, false
-            )
-        }
-        {
+                    if (areFavoritesEnabled(mMainActivity)) {
             buildRow(
                 RowType.FAVORITES,
                 position++,
@@ -184,6 +167,7 @@ class HomeScreenAdapter(
                 true
             )
         }
+ }
         if (enabledCategories.contains(AppCategory.VIDEO)) {
             buildRow(
                 RowType.VIDEO,

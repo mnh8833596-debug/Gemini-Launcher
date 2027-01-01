@@ -2,11 +2,15 @@ package com.amazon.tv.leanbacklauncher.wallpaper
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.util.AttributeSet
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -47,41 +51,54 @@ class LauncherWallpaper @JvmOverloads constructor(
             saved.isNotEmpty() && File(saved).canRead() -> {
                 try {
                     val bmp = BitmapFactory.decodeFile(saved)
-                    if (bmp != null) {
-                        background = BitmapDrawable(resources, bmp)
-                    } else {
-                        background = createGeminiAmbientBackground()
-                    }
+                    background = if (bmp != null) BitmapDrawable(resources, bmp) else GeminiMeshDrawable()
                 } catch (_: Throwable) {
-                    background = createGeminiAmbientBackground()
+                    background = GeminiMeshDrawable()
                 }
             }
             else -> {
-                background = createGeminiAmbientBackground()
+                background = GeminiMeshDrawable()
             }
         }
     }
 
-    private fun createGeminiAmbientBackground(): Drawable {
-        val base = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                Color.parseColor("#0A1224"),
-                Color.parseColor("#0E0A1A"),
-                Color.parseColor("#140B14"),
-                Color.parseColor("#06070B")
+    private class GeminiMeshDrawable : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            canvas.drawColor(Color.parseColor("#090D1A"))
+
+            drawBlob(canvas, w * 0.18f, h * 0.22f, w * 0.55f, Color.parseColor("#CC2563EB"))
+            drawBlob(canvas, w * 0.82f, h * 0.20f, w * 0.50f, Color.parseColor("#BB9333EA"))
+            drawBlob(canvas, w * 0.52f, h * 0.78f, w * 0.58f, Color.parseColor("#B8EC4899"))
+            drawBlob(canvas, w * 0.15f, h * 0.85f, w * 0.48f, Color.parseColor("#9906B6D4"))
+            drawBlob(canvas, w * 0.88f, h * 0.75f, w * 0.45f, Color.parseColor("#994F46E5"))
+        }
+
+        private fun drawBlob(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int) {
+            paint.shader = RadialGradient(
+                cx, cy, radius,
+                intArrayOf(color, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
             )
-        )
-        val softGlow = GradientDrawable(
-            GradientDrawable.Orientation.BL_TR,
-            intArrayOf(
-                Color.parseColor("#264285F4"),
-                Color.parseColor("#1E9B72CB"),
-                Color.parseColor("#1AD96570"),
-                Color.TRANSPARENT
-            )
-        )
-        return LayerDrawable(arrayOf(base, softGlow))
+            canvas.drawCircle(cx, cy, radius, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
     }
 
     var shynessMode: Boolean

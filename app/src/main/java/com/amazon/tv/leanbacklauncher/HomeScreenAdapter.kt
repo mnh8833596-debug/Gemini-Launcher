@@ -51,7 +51,6 @@ class HomeScreenAdapter(
     editModeView: EditModeView
 ) : RecyclerView.Adapter<HomeViewHolder?>(), RowChangeListener, ConnectivityListener.Listener,
     OnEditModeChangedListener {
-//    private val TAG by lazy { if (BuildConfig.DEBUG) ("[*]" + javaClass.simpleName).take(21) else javaClass.simpleName }
     private var mActiveItemIndex = -1
     private val mAllRowsList: ArrayList<HomeScreenRow> = ArrayList<HomeScreenRow>(7)
     private val mAppsManager: AppsManager? = getInstance(context)
@@ -65,7 +64,7 @@ class HomeScreenAdapter(
     private val mMainActivity: MainActivity = Preconditions.checkNotNull(context)
     private val mPartnerAdapter: PartnerAdapter?
     private var mReceiver: BroadcastReceiver? = null
-        val recommendationsAdapter: NotificationsAdapter? = null
+    val recommendationsAdapter: NotificationsAdapter? = null
     val forYouAdapter: NotificationsAdapter? = null
     private val recommendationAdapters = emptyList<NotificationsAdapter>()
     private val mScrollManager: HomeScrollManager = Preconditions.checkNotNull(scrollMgr)
@@ -80,7 +79,6 @@ class HomeScreenAdapter(
         buildRowList()
         mAppsManager?.refreshLaunchPointList()
         mAppsManager?.registerUpdateReceivers()
-        //if (Permission.isLocationPermissionGranted(mMainActivity))
         mConnectivityListener.start()
     }
 
@@ -100,10 +98,8 @@ class HomeScreenAdapter(
         mConnectivityListener?.stop()
         mAppsManager?.unregisterUpdateReceivers()
         mInputsAdapter?.unregisterReceivers()
-
     }
 
-    // TODO: check scrolls
     fun resetRowPositions(smooth: Boolean) {
         for (i in mAllRowsList.indices) {
             if (mAllRowsList[i].rowView is ActiveFrame) {
@@ -142,18 +138,16 @@ class HomeScreenAdapter(
 
     override fun onConnectivityChange() {
         mHomeScreenMessaging?.onConnectivityChange(readConnectivity(mMainActivity))
-
     }
 
     private fun buildRowList() {
         val res = mMainActivity.resources
-        val hasInputsRow = true //this.mPartner.isRowEnabled("inputs_row");
+        val hasInputsRow = true
 
-        // TODO
         mAppsManager?.setExcludeChannelActivities(hasInputsRow)
         var position = 0
         val enabledCategories = getEnabledCategories(mMainActivity)
-                            if (areFavoritesEnabled(mMainActivity)) {
+        if (areFavoritesEnabled(mMainActivity)) {
             buildRow(
                 RowType.FAVORITES,
                 position++,
@@ -164,8 +158,7 @@ class HomeScreenAdapter(
                 true
             )
         }
-              if (enabledCategories.contains(AppCategory.VIDEO)) {
-                                        
+        if (enabledCategories.contains(AppCategory.VIDEO)) {
             buildRow(
                 RowType.VIDEO,
                 position++,
@@ -199,15 +192,13 @@ class HomeScreenAdapter(
             )
         }
         buildRow(
-         RowType.APPS,
-         position++,
-         null,
-         null,
-         null,
-         R.dimen.home_scroll_size_apps,
-         true
-     )
-
+            RowType.APPS,
+            position++,
+            null,
+            null,
+            null,
+            R.dimen.home_scroll_size_apps,
+            true
         )
         if (areInputsEnabled(mMainActivity)) {
             buildRow(
@@ -220,7 +211,6 @@ class HomeScreenAdapter(
                 true
             )
         }
-        // TODO Notifications view... buildRow(RowType.ACTUAL_NOTIFICATIONS, position++, null, null, null, R.dimen.home_scroll_size_notifications, false);
 
         val order = HomeRowOrder.read(mMainActivity)
         mAllRowsList.sortBy { order.indexOf(it.type) }
@@ -295,7 +285,6 @@ class HomeScreenAdapter(
     fun refreshAdapterData() {
         mAppsManager?.refreshRows()
         mInputsAdapter?.refreshInputsData()
-
     }
 
     override fun getItemId(position: Int): Long {
@@ -316,7 +305,6 @@ class HomeScreenAdapter(
                 RowType.NOTIFICATIONS, RowType.FOR_YOU -> {
                     view = mInflater.inflate(R.layout.home_notification_row, parent, false)
                     val notifList: NotificationRowView? = view.findViewById(R.id.list)
-                    // Let the row follow its cards, without reserving an empty metadata area.
                     view.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     view.findViewById<HomeScreenView>(R.id.home_screen_messaging).apply {
                         layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -361,7 +349,6 @@ class HomeScreenAdapter(
                     }
                 }
                 RowType.ACTUAL_NOTIFICATIONS -> TODO()
-                //else -> TODO()
             }
             if (view is ActiveFrame) {
                 val headingSpacing = view.resources.getDimensionPixelSize(R.dimen.home_row_heading_top)
@@ -522,6 +509,8 @@ class HomeScreenAdapter(
                 } else {
                     iconView.visibility = View.GONE
                 }
+            } else {
+                group.findViewById<View>(R.id.header)?.visibility = View.GONE
             }
 
             val density = res.displayMetrics.density
@@ -541,12 +530,10 @@ class HomeScreenAdapter(
             val userMax: Int
             group.setScaledWhenUnfocused(false)
 
-            // calculate number of rows based on maxApps:
-            // always fill a least one full row of maxApps
             val curApps = row.adapter!!.itemCount
             val maxCols = getAppsColumns(mMainActivity)
             val minRows = res.getInteger(R.integer.min_num_banner_rows)
-            val maxRows: Int // = res.getInteger(R.integer.max_num_banner_rows)
+            val maxRows: Int
             var base = abs(curApps / maxCols)
             val lost = (maxCols * (base + 1)) - curApps
             if (lost < base + 1) base += 1
@@ -647,7 +634,6 @@ class HomeScreenAdapter(
             RowType.MUSIC -> AppsAdapter(mMainActivity, null, AppCategory.MUSIC)
             RowType.GAMES -> AppsAdapter(mMainActivity, null, AppCategory.GAME)
             RowType.INPUTS -> {
-                // TODO this.mPartner.showPhysicalTunersSeparately(), this.mPartner.disableDisconnectedInputs(), this.mPartner.getStateIconFromTVInput()
                 val adapter: RecyclerView.Adapter<*> =
                     InputsAdapter(mMainActivity, InputsAdapter.Configuration(true, true, true))
                 mInputsAdapter = adapter as InputsAdapter
@@ -674,7 +660,6 @@ class HomeScreenAdapter(
                 }
                 child?.itemView?.isActivated = true
             }
-//            if (BuildConfig.DEBUG) Log.d(TAG, "onChildViewHolderSelected: set mActiveItemIndex to $position")
             mActiveItemIndex = position
         }
     }
@@ -744,12 +729,11 @@ class HomeScreenAdapter(
                         mMainActivity.includeInEditAnimation(holder.itemView)
                     }
                     holder.itemView !is ActiveFrame -> {
-                        // TODO()
                         return
                     }
                     else -> {
                         if (mMainActivity.isInEditMode) {
-                                setActiveFrameChildrenAlpha(holder.itemView as ActiveFrame, 0.0f)
+                            setActiveFrameChildrenAlpha(holder.itemView as ActiveFrame, 0.0f)
                             return
                         }
                         setActiveFrameChildrenAlpha(holder.itemView as ActiveFrame, 1.0f)

@@ -532,26 +532,6 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                 )
             }
         }
-        bluetoothButton?.takeIf { it.visibi
-
-    private fun update() {
-        wifiButton?.takeIf { it.visibility == View.VISIBLE }?.apply {
-            val wifiEnabled = try { wifi?.isWifiEnabled == true } catch (_: SecurityException) { false }
-            val info = try { wifi?.connectionInfo } catch (_: SecurityException) { null }
-            val connected = wifiEnabled && try {
-                connectivity?.getNetworkInfo(ConnectivityManager.TYPE_WIFI)?.isConnected == true
-            } catch (_: SecurityException) { false }
-            if (connected && info != null) {
-                val level = WifiManager.calculateSignalLevel(info.rssi, WIFI_ICONS.size)
-                setImageResource(WIFI_ICONS[level])
-                contentDescription = activity.getString(R.string.home_wifi_signal, level, WIFI_ICONS.lastIndex)
-            } else {
-                setImageResource(R.drawable.home_material_wifi_off)
-                contentDescription = activity.getString(
-                    if (wifiEnabled) R.string.home_wifi_disconnected else R.string.home_wifi_disabled
-                )
-            }
-        }
         bluetoothButton?.takeIf { it.visibility == View.VISIBLE }?.apply {
             val enabled = try {
                 bluetooth?.isEnabled
@@ -585,6 +565,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
 
     companion object {
         private const val OVERLAY_TAG = "gemini_top_center_status"
+        private const val DASHBOARD_TAG = "gemini_bottom_dashboard"
         private val COLOR_GREEN = Color.parseColor("#34C759")
         private val COLOR_ORANGE = Color.parseColor("#FF9500")
         private val COLOR_RED = Color.parseColor("#FF3B30")

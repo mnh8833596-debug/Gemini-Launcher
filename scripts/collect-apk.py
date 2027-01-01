@@ -11,7 +11,7 @@ def collect(variant, tag=None):
     root = Path(__file__).resolve().parent.parent
     folder = root / 'app/build/outputs/apk' / variant
     metadata = json.loads((folder / 'output-metadata.json').read_text())
-    if metadata['applicationId'] != 'org.modernleanback.launcher':
+    if metadata['applicationId'] != 'org.geminilauncher.tv':
         raise ValueError('Unexpected application ID')
     elements = metadata['elements']
     if len(elements) != 1:

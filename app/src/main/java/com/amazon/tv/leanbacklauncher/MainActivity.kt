@@ -85,7 +85,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.FileDescriptor
 import java.io.PrintWriter
 import java.lang.ref.WeakReference
@@ -137,14 +136,12 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
     private var jellyfinCardsJob: Job? = null
     private val launcherRecommendations by lazy { LauncherRecommendations(this) }
 
-    // Core components
     private val mHandler: Handler = MainActivityMessageHandler(this)
     private val mIdleListeners = mutableListOf<IdleListener>()
     private val mNotifListener = NotificationListenerImpl()
     private val mPackageReplacedReceiver = PackageReplacedReceiver()
     private val mHomeRefreshReceiver = HomeRefreshReceiver()
 
-    // Views
     var editModeView: EditModeView? = null
         private set
     var wallpaperView: LauncherWallpaper? = null
@@ -155,18 +152,15 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
     private var mHomeScreenView: HomeScreenView? = null
     private var mNotificationsView: NotificationRowView? = null
 
-    // Adapters
     var homeAdapter: HomeScreenAdapter? = null
         private set
     private var mRecommendationsAdapter: NotificationsAdapter? = null
 
-    // Services
     private var mContentResolver: ContentResolver? = null
     private var mEventLogger: LeanbackLauncherEventLogger? = null
     private var mAccessibilityManager: AccessibilityManager? = null
     private var mScrollManager: HomeScrollManager? = null
 
-    // State variables
     var isInEditMode = false
         private set
     private var mDelayFirstRecommendationsVisible = true
@@ -186,7 +180,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         resources.getInteger(R.integer.reset_period)
     }
 
-    // Animations
     private val mEditModeAnimation = AnimatorLifecycle()
     private val mLaunchAnimation = AnimatorLifecycle()
     private val mPauseAnimation = AnimatorLifecycle()
@@ -205,7 +198,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         fun onVisibilityChange(z: Boolean)
     }
 
-    // Inner classes for better organization
     private inner class NotificationListenerImpl(private val resetToFirst: Boolean = true) : NotificationRowListener {
         private var mHandler: Handler? = null
         private val mSelectFirstRecommendationRunnable = Runnable {
@@ -240,7 +232,8 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.getBooleanExtra("RefreshHome", false) == true) {
                 Log.d(TAG, "RESTART HOME")
-                recreate()
+                homeAdapter?.refreshAdapterData()
+                wallpaperView?.resetBackground()
             }
         }
     }
@@ -269,7 +262,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                         if (activity.mResetAfterIdleEnabled) {
                             activity.mKeepUiReset = true
                             activity.resetLauncherState(true)
-                            //if (BuildConfig.DEBUG) Log.d(TAG, "msg(3) resetLauncherState(smooth: true)")
                             return
                         }
                         return
@@ -277,13 +269,11 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
                     4 -> {
                         activity.onNotificationRowStateUpdate(msg.arg1)
-                        //if (BuildConfig.DEBUG) Log.d(TAG, "msg(4) onNotificationRowStateUpdate(${msg.arg1})")
                         return
                     }
 
                     5 -> {
                         activity.homeAdapter?.onUiVisible()
-                        //if (BuildConfig.DEBUG) Log.d(TAG, "msg(5) onUiVisible()")
                         return
                     }
 
@@ -294,7 +284,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
                     7 -> {
                         activity.checkLaunchPointPositions()
-                        //if (BuildConfig.DEBUG) Log.d(TAG, "msg(7) checkLaunchPointPositions()")
                         return
                     }
 
@@ -324,22 +313,15 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                 finish()
             }
         }
-        // android O fix bug orientation
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.O) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
-        // The normal Home UI and postcode-based weather need no startup permission dialogs.
 
-        // FIXME: focus issues
-        // mAccessibilityManager = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
         editModeView = findViewById<EditModeView?>(R.id.edit_mode_view)?.apply {
             setUninstallListener(this@MainActivity)
         }
 
         wallpaperView = findViewById(R.id.background_container)
-
-
-
 
         mListView = findViewById(R.id.main_list_view)
         mListView?.apply {
@@ -365,7 +347,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             setItemViewCacheSize(homeAdapter!!.itemCount)
             adapter = homeAdapter
 
-            val notifIndex = homeAdapter?.getRecommendationRowIndex() // RowType.NOTIFICATIONS
+            val notifIndex = homeAdapter?.getRecommendationRowIndex()
             if (notifIndex != null && notifIndex != -1) {
                 selectedPosition = notifIndex
             }
@@ -447,7 +429,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             grid.setPaddingRelative(grid.paddingStart,
                 resources.getDimensionPixelSize(R.dimen.home_first_row_top),
                 grid.paddingEnd, grid.paddingBottom)
-            // HomeRowsGridView handles layout jumps without racing native smooth scrolling.
             grid.setAnimateChildLayout(false)
             homeNavigation = HomeNavigation(this, grid)
             bindHomeStatus()
@@ -461,21 +442,15 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         homeAdapter?.onInitUi()
         mEventLogger = LeanbackLauncherEventLogger.getInstance(appContext)
 
-        // register package change receiver
         val filter = IntentFilter().apply {
             addAction("android.intent.action.PACKAGE_REPLACED")
             addAction("android.intent.action.PACKAGE_ADDED")
             addDataScheme("package")
         }
         registerReceiver(mPackageReplacedReceiver, filter)
-        // regiser RefreshHome broadcast ACTION com.amazon.tv.leanbacklauncher.MainActivity
         registerReceiver(mHomeRefreshReceiver, IntentFilter(this.javaClass.name))
 
-
-        // fix int options migrate
         RowPreferences.fixRowPrefs()
-
-
     }
 
     public override fun onDestroy() {
@@ -511,14 +486,9 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         listener.onIdleStateChange(mIsIdle)
     }
 
-         override fun onReceive(context: Context?, intent: Intent?) {
-         if (intent?.getBooleanExtra("RefreshHome", false) == true) {
-             Log.d(TAG, "RESTART HOME")
-             homeAdapter?.refreshAdapterData()
-             wallpaperView?.resetBackground()
-         }
-     }
-
+    override fun onBackPressed() {
+        if (homeConnectionStatus?.hideScreensaver() == true) return
+        if (homeNavigation?.showHome(restoreFocus = true) == true) return
         if (homeNavigation == null) super.onBackPressed()
         when {
             isInEditMode -> {
@@ -545,10 +515,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             }
         }
     }
-
-//    override fun onBackgroundVisibleBehindChanged(visible: Boolean) {
-//        setShyMode(shy = !visible, changeWallpaper = true)
-//    }
 
     override fun onEditModeChanged(z: Boolean) {
         if (isInEditMode == z) {
@@ -670,19 +636,16 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             mShyMode = shy
             changed = true
             if (mShyMode) {
-                //if (BuildConfig.DEBUG) Log.d(TAG, "setShyMode(shy:$shy,changeWallpaper:$changeWallpaper) -> convertFromTranslucent() [mShyMode=$mShyMode]")
                 convertFromTranslucent()
             } else {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                    //if (BuildConfig.DEBUG) Log.d(TAG, "setShyMode(shy:$shy,changeWallpaper:$changeWallpaper) convertToTranslucent() [mShyMode=$mShyMode]")
-                    convertToTranslucent() // convertToTranslucent(null, null);
+                    convertToTranslucent()
                 }
             }
         }
         if (changeWallpaper && wallpaperView?.shynessMode != shy) {
             wallpaperView?.shynessMode = mShyMode
             if (mShyMode) {
-                //if (BuildConfig.DEBUG) Log.d(TAG, "setShyMode(shy:$shy,changeWallpaper:$changeWallpaper) refreshSelectedBackground() [mShyMode=$mShyMode]")
                 refreshRecommendationBackground()
             }
         }
@@ -809,16 +772,11 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             return
         }
         val currIndex = mListView!!.selectedPosition
-        var notifIndex = homeAdapter!!.getRecommendationRowIndex() // 1 - Recommendations row
+        var notifIndex = homeAdapter!!.getRecommendationRowIndex()
         mListView?.adapter?.let {
             notifIndex = (it.itemCount - 1).coerceAtMost(notifIndex)
         }
-        if (BuildConfig.DEBUG) Log.d(TAG, "currIndex:$currIndex, notifIndex:$notifIndex")
         if (notifIndex != -1 && currIndex != notifIndex) {
-            if (BuildConfig.DEBUG) Log.d(
-                TAG,
-                "resetLauncherState -> set focus to Recommendations row"
-            )
             if (smooth) {
                 mListView?.setSelectedPositionSmooth(notifIndex)
             } else {
@@ -834,24 +792,14 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             if (!(mShyMode || mNotificationsView == null)) {
                 mNotificationsView?.setIgnoreNextActivateBackgroundChange()
             }
-        } else if (notifIndex == -1) { // focus on 1st Apps cat (FAV|VIDEO|MUSIC|GAMES|APPS) in case No Notifications row
-            val rowTypes = intArrayOf(
-                7, // FAVORITES
-                9, // VIDEO
-                8, // MUSIC
-                4, // GAMES
-                3, // APPS
-            ) // 0, 3, 4, 7, 8, 9 - SEARCH, APPS, GAMES, FAVORITES, MUSIC, VIDEO as in RowType()
+        } else if (notifIndex == -1) {
+            val rowTypes = intArrayOf(7, 9, 8, 4, 3)
             for (type in rowTypes) {
                 var rowIndex = homeAdapter?.getRowIndex(type) ?: -1
                 mListView?.adapter?.let {
                     rowIndex = (it.itemCount - 1).coerceAtMost(rowIndex)
                 }
                 if (rowIndex != -1) {
-                    if (BuildConfig.DEBUG) Log.d(
-                        TAG,
-                        "resetLauncherState -> set focus to ${RowType.fromRowCode(type)} row"
-                    )
                     if (smooth) {
                         mListView?.setSelectedPositionSmooth(rowIndex)
                     } else {
@@ -969,7 +917,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
         if (isInEditMode) {
             if (mEditModeAnimation.isInitialized)
-                mEditModeAnimation.reset()  // FIXME: added
+                mEditModeAnimation.reset()
             mEditModeAnimation.init(
                 EditModeMassFadeAnimator(this, EditMode.ENTER),
                 null,
@@ -1009,7 +957,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         }
         if (isInEditMode) {
             if (mEditModeAnimation.isInitialized)
-                mEditModeAnimation.reset() // FIXME: added
+                mEditModeAnimation.reset()
             mEditModeAnimation.init(
                 EditModeMassFadeAnimator(this, EditMode.EXIT),
                 null,
@@ -1017,7 +965,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             )
             mEditModeAnimation.start()
         }
-        // An app launch has already faded the whole scene. Do not animate the rows again.
         if (homeNavigation == null || !mLaunchAnimation.isFinished) {
             mPauseAnimation.init(
                 if (homeNavigation != null) HomeTransitionAnimator(homeScene, false)
@@ -1083,31 +1030,25 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                     return position
                 }
             }
-            return 0 // position
+            return 0
         }
 
     private fun onNotificationRowStateUpdate(state: Int) {
-        // Modern home enters content only on OK/Down, never when a feed finishes loading.
         homeNavigation?.let {
             it.onHomeContentChanged()
             return
         }
-        //if (BuildConfig.DEBUG) Log.d(TAG, "onNotificationRowStateUpdate(state: " + state + "), active row position: " + mList!!.selectedPosition)
         if (state == 1 || state == 2) {
             if (!mUserInteracted) {
                 val searchIndex = homeAdapter!!.getRowIndex(0)
                 if (searchIndex != -1) {
-                    // focus on Search in case no recs yet
                     mListView?.selectedPosition = searchIndex
                     mListView?.getChildAt(searchIndex)?.requestFocus()
-                    //if (BuildConfig.DEBUG) Log.d(TAG, "select search row and requestFocus()")
                 }
             }
         } else if (state == 0 && mListView!!.selectedPosition <= homeAdapter!!.getRecommendationRowIndex() && mNotificationsView!!.isNotEmpty()) {
-            // focus on Recomendations
             mNotificationsView?.selectedPosition = 0
             mNotificationsView?.getChildAt(0)?.requestFocus()
-            //if (BuildConfig.DEBUG) Log.d(TAG, "select recs row and focus on 1st")
         }
     }
 
@@ -1226,7 +1167,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
             editModeWallpaper.visibility = View.VISIBLE
             homeAdapter?.setRowAlphas(if (editMode) 0 else 1)
         }
-        // FIXME: wrong focus and useless with no DIM
         if (!editMode && isInEditMode) {
             for (i in 0 until mListView!!.childCount) {
                 val activeFrame = mListView?.getChildAt(i)
@@ -1294,7 +1234,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                 onCompleteCallback.run()
                 if (homeNavigation != null) {
                     overridePendingTransition(R.anim.app_open_enter, R.anim.home_window_hold)
-                    // A canceled PendingIntent or rejected app start must not leave Home transparent.
                     homeScene.postDelayed({
                         if (hasWindowFocus() && !isFinishing && mLaunchAnimation.isFinished) {
                             recoverFromFailedLaunch()
@@ -1358,7 +1297,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
                 mListView?.rootView?.viewTreeObserver?.removeOnGlobalLayoutListener(this)
                 if (mLaunchAnimation.isScheduled) {
                     mLaunchAnimation.prime()
-                    // Run with the window transition, not after its completion callback.
                     if (homeNavigation != null) mLaunchAnimation.start()
                 }
             }
@@ -1368,10 +1306,6 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
     private fun checkLaunchPointPositions() {
         if (!mLaunchAnimation.isRunning && checkViewHierarchy(mListView)) {
-//            val buf = StringWriter()
-//            buf.append("Caught partially animated state; resetting...\n")
-//            mLaunchAnimation.dump("", PrintWriter(buf), mList)
-//            Log.w(TAG, "Animations:$buf")
             mLaunchAnimation.reset()
         }
     }

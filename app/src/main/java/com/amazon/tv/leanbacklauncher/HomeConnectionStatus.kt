@@ -1,5 +1,6 @@
 package com.amazon.tv.leanbacklauncher
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
@@ -11,7 +12,9 @@ import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -24,11 +27,15 @@ import android.os.StatFs
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
@@ -42,6 +49,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Suppress("DEPRECATION")
 internal class HomeConnectionStatus(private val activity: MainActivity) {
@@ -58,9 +67,12 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private var ramValueView: TextView? = null
     private var storageValueView: TextView? = null
     private var cpuValueView: TextView? = null
+    private var screensaverView: GeminiScreensaverView? = null
     private var registered = false
     private var monitorJob: Job? = null
     private var statsJob: Job? = null
+    private var idleJob: Job? = null
+    private var focusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     private var netStatusText = "Reconnecting"
     private var vpnStatusText = "Disconnected"
@@ -86,12 +98,30 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
 
         setupTopCenterOverlay()
+        setupTopRightDate()
         setupBottomDashboard()
+        setupScreensaverOverlay()
 
         status.post {
             val editBtn = status.findViewById<ImageButton>(R.id.home_edit_button)
             val settingsBtn = status.findViewById<ImageButton>(R.id.home_settings_button)
             val powerBtn = status.findViewById<ImageButton>(R.id.home_power_button)
+
+            val pill = editBtn?.parent as? ViewGroup
+            val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
+            if (pill != null && contentRoot != null && pill.parent != contentRoot) {
+                (pill.parent as? ViewGroup)?.removeView(pill)
+                val pillParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    topMargin = dp(14)
+                    marginStart = dp(48)
+                }
+                contentRoot.addView(pill, pillParams)
+                screensaverView?.bringToFront()
+            }
 
             attachTooltip(editBtn) { "Edit Launcher" }
             attachTooltip(settingsBtn) { "System Settings" }
@@ -102,6 +132,91 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
 
         update()
+    }
+
+    private fun setupTopRightDate() {
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        contentRoot.findViewWithTag<View>(DATE_TAG)?.let { contentRoot.removeView(it) }
+
+        val dateClock = TextClock(activity).apply {
+            tag = DATE_TAG
+            format12Hour = "EEEE, d MMMM yyyy"
+            format24Hour = "EEEE, d MMMM yyyy"
+            setTextColor(Color.parseColor("#CCFFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = false
+            isClickable = false
+        }
+
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = dp(58)
+            marginEnd = dp(50)
+        }
+        contentRoot.addView(dateClock, params)
+    }
+
+    private fun setupScreensaverOverlay() {
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        contentRoot.findViewWithTag<View>(SCREENSAVER_TAG)?.let { contentRoot.removeView(it) }
+
+        val saver = GeminiScreensaverView(activity).apply {
+            tag = SCREENSAVER_TAG
+            visibility = View.GONE
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setOnClickListener { hideScreensaver() }
+            setOnKeyListener { _, _, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    hideScreensaver()
+                }
+                true
+            }
+        }
+
+        contentRoot.addView(
+            saver,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        screensaverView = saver
+    }
+
+    private fun showScreensaver() {
+        val saver = screensaverView ?: return
+        if (saver.visibility == View.VISIBLE) return
+        saver.bringToFront()
+        saver.alpha = 0f
+        saver.visibility = View.VISIBLE
+        saver.keepScreenOn = true
+        saver.startMotion()
+        saver.requestFocus()
+        saver.animate().alpha(1f).setDuration(800L).start()
+    }
+
+    private fun hideScreensaver() {
+        val saver = screensaverView ?: return
+        if (saver.visibility != View.VISIBLE) return
+        saver.keepScreenOn = false
+        saver.stopMotion()
+        saver.visibility = View.GONE
+        activity.findViewById<View>(R.id.main_list_view)?.requestFocus()
+        resetIdleTimer()
+    }
+
+    private fun resetIdleTimer() {
+        idleJob?.cancel()
+        idleJob = activity.lifecycleScope.launch {
+            delay(120_000L)
+            showScreensaver()
+        }
     }
 
     private fun attachTooltip(view: View?, textProvider: () -> String) {
@@ -172,20 +287,21 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun showPowerMenu() {
-        val options = arrayOf("Turn Off TV", "Reboot", "Restart Launcher")
+        val options = arrayOf("Screensaver", "Turn Off TV", "Reboot", "Restart Launcher")
         AlertDialog.Builder(activity)
             .setTitle("Power Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> runRootCommand(
+                    0 -> showScreensaver()
+                    1 -> runRootCommand(
                         "settings put global hdmi_control_enabled 1; " +
                             "settings put global hdmi_control_auto_device_off_enabled 1; " +
                             "cmd hdmi_control standby 2>/dev/null; " +
                             "input keyevent 223",
                         "Turning Off TV..."
                     )
-                    1 -> runRootCommand("reboot", "Rebooting...")
-                    2 -> {
+                    2 -> runRootCommand("reboot", "Rebooting...")
+                    3 -> {
                         val comp = activity.componentName.flattenToShortString()
                         runRootCommand("am force-stop ${activity.packageName} && am start -n $comp", "Restarting...")
                     }
@@ -482,8 +598,18 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             activity.registerReceiver(receiver, filter)
             registered = true
         }
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
+        if (focusListener == null && contentRoot != null) {
+            focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+                if (newFocus != screensaverView) {
+                    resetIdleTimer()
+                }
+            }
+            contentRoot.viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
+        }
         update()
         startMonitoring()
+        resetIdleTimer()
     }
 
     fun stop() {
@@ -491,10 +617,21 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             activity.unregisterReceiver(receiver)
             registered = false
         }
+        focusListener?.let {
+            activity.findViewById<ViewGroup>(android.R.id.content)?.viewTreeObserver?.removeOnGlobalFocusChangeListener(it)
+        }
+        focusListener = null
         monitorJob?.cancel()
         monitorJob = null
         statsJob?.cancel()
         statsJob = null
+        idleJob?.cancel()
+        idleJob = null
+        screensaverView?.apply {
+            keepScreenOn = false
+            stopMotion()
+            visibility = View.GONE
+        }
     }
 
     private fun startMonitoring() {
@@ -787,6 +924,66 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         ).toInt()
     }
 
+    private class GeminiScreensaverView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var phase = 0f
+        private var animator: ValueAnimator? = null
+
+        fun startMotion() {
+            animator?.cancel()
+            animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+                duration = 16_000L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    phase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun stopMotion() {
+            animator?.cancel()
+            animator = null
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            canvas.drawColor(Color.parseColor("#070B14"))
+
+            val x1 = w * (0.30f + 0.22f * cos(phase.toDouble()).toFloat())
+            val y1 = h * (0.35f + 0.22f * sin(phase.toDouble()).toFloat())
+            drawBlob(canvas, x1, y1, w * 0.52f, Color.parseColor("#CC2563EB"))
+
+            val x2 = w * (0.70f + 0.22f * sin(phase.toDouble() * 0.8 + 1.0).toFloat())
+            val y2 = h * (0.35f + 0.22f * cos(phase.toDouble() * 0.8 + 1.0).toFloat())
+            drawBlob(canvas, x2, y2, w * 0.50f, Color.parseColor("#BB9333EA"))
+
+            val x3 = w * (0.50f + 0.25f * cos(phase.toDouble() * 1.1 + 2.5).toFloat())
+            val y3 = h * (0.70f + 0.20f * sin(phase.toDouble() * 1.1 + 2.5).toFloat())
+            drawBlob(canvas, x3, y3, w * 0.55f, Color.parseColor("#B8EC4899"))
+
+            val x4 = w * (0.25f + 0.25f * sin(phase.toDouble() * 0.9 + 4.0).toFloat())
+            val y4 = h * (0.72f + 0.20f * cos(phase.toDouble() * 0.9 + 4.0).toFloat())
+            drawBlob(canvas, x4, y4, w * 0.46f, Color.parseColor("#9906B6D4"))
+        }
+
+        private fun drawBlob(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int) {
+            paint.shader = RadialGradient(
+                cx, cy, radius,
+                intArrayOf(color, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, radius, paint)
+        }
+    }
+
     private class LockIconView(context: Context) : View(context) {
         var lockColor: Int = COLOR_RED
             set(value) {
@@ -820,7 +1017,9 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
 
     companion object {
         private const val OVERLAY_TAG = "gemini_top_center_status"
+        private const val DATE_TAG = "gemini_top_right_date"
         private const val DASHBOARD_TAG = "gemini_bottom_dashboard"
+        private const val SCREENSAVER_TAG = "gemini_animated_screensaver"
         private val COLOR_GREEN = Color.parseColor("#34C759")
         private val COLOR_ORANGE = Color.parseColor("#FF9500")
         private val COLOR_RED = Color.parseColor("#FF3B30")

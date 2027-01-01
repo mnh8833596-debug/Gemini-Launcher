@@ -168,7 +168,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
     private var mIsIdle = false
     private var mKeepUiReset = false
     private var mUserInteracted = false
-    private var mShyMode = false
+    private var mShyMode = true
     private var mStartingEditMode = false
     private var mUninstallRequested = false
     private var mResetAfterIdleEnabled = false
@@ -435,7 +435,7 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         }
 
         mShyMode = true
-        setShyMode(shy = !mShyMode, changeWallpaper = true)
+        convertFromTranslucent()
 
         mFadeDismissAndSummonAnimations = resources.getBoolean(R.bool.app_launch_animation_fade)
         mKeepUiReset = false
@@ -698,6 +698,9 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
 
     public override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        convertFromTranslucent()
+        homeScene.alpha = 1.0f
+        homeScene.visibility = View.VISIBLE
         homeConnectionStatus?.hideScreensaver()
         homeNavigation?.showHome(restoreFocus = false)
         var exitingEditMode = false
@@ -758,23 +761,13 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         mLaunchAnimation.cancel()
     }
 
-    private val isBackgroundVisibleBehind: Boolean
-        get() {
-            try {
-                val isBackgroundVisibleBehind =
-                    Activity::class.java.getDeclaredMethod("isBackgroundVisibleBehind")
-                isBackgroundVisibleBehind.isAccessible = true
-                return isBackgroundVisibleBehind.invoke(this@MainActivity) as Boolean
-            } catch (_: Throwable) {
-            }
-            return false
-        }
-
     override fun onStart() {
         super.onStart()
+        convertFromTranslucent()
         homeConnectionStatus?.start()
         mResetAfterIdleEnabled = false
         homeScene.alpha = 1.0f
+        homeScene.visibility = View.VISIBLE
         mStartingEditMode = false
     }
 
@@ -784,7 +777,9 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         var forceResort = true
 
         super.onResume()
+        convertFromTranslucent()
         homeScene.alpha = 1.0f
+        homeScene.visibility = View.VISIBLE
 
         if (RowPreferences.areRecommendationsEnabled(this)) {
             startService(Intent(this, NotificationListenerMonitor::class.java))

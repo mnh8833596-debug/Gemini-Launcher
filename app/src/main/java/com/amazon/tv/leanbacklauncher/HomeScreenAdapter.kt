@@ -199,13 +199,15 @@ class HomeScreenAdapter(
             )
         }
         buildRow(
-            RowType.APPS,
-            position++,
-            res.getString(R.string.category_label_apps),
-            null,
-            null,
-            R.dimen.home_scroll_size_apps,
-            true
+         RowType.APPS,
+         position++,
+         null,
+         null,
+         null,
+         R.dimen.home_scroll_size_apps,
+         true
+     )
+
         )
         if (areInputsEnabled(mMainActivity)) {
             buildRow(

@@ -185,10 +185,10 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         ).apply {
             isTouchable = false
             isFocusable = false
-            try {
-                popup.showAsDropDown(anchor, 0, dp(6))
-            } catch (_: Throwable) {
-            }
+        }
+        try {
+            popup.showAsDropDown(anchor, 0, dp(6))
+        } catch (_: Throwable) {
         }
         activePopup = popup
     }

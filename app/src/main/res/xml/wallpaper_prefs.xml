@@ -11,9 +11,14 @@
             app:fragment="com.amazon.tv.leanbacklauncher.settings.FileListFragment" />
 
         <Preference
+            android:key="pure_black_wallpaper"
+            android:title="Pure Black (#000000)"
+            android:summary="Solid pure black background" />
+
+        <Preference
             android:key="reset_wallpaper"
-            android:title="@string/reset_wallpaper_action_title"
-            android:summary="@string/reset_wallpaper_action_desc" />
+            android:title="Gemini Default"
+            android:summary="Restore default Gemini ambient background" />
 
     </PreferenceCategory>
 </PreferenceScreen>

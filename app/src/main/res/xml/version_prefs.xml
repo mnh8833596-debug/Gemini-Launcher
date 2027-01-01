@@ -18,8 +18,7 @@
             android:enabled="true"
             android:key="app_link"
             android:title="@string/app_releases"
-            android:summary="https://github.com/Ranatos/ModernLeanback/releases" />
-
+            android:summary="https://github.com/mnh8833596-debug/Gemini-Launcher/releases" />
 
     </PreferenceCategory>
 </PreferenceScreen>

@@ -511,8 +511,14 @@ class MainActivity : AppCompatActivity(), OnEditModeChangedListener,
         listener.onIdleStateChange(mIsIdle)
     }
 
-    override fun onBackPressed() {
-        if (homeNavigation?.showHome(restoreFocus = true) == true) return
+         override fun onReceive(context: Context?, intent: Intent?) {
+         if (intent?.getBooleanExtra("RefreshHome", false) == true) {
+             Log.d(TAG, "RESTART HOME")
+             homeAdapter?.refreshAdapterData()
+             wallpaperView?.resetBackground()
+         }
+     }
+
         if (homeNavigation == null) super.onBackPressed()
         when {
             isInEditMode -> {

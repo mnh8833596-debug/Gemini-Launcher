@@ -21,7 +21,7 @@ class PackagingTests(unittest.TestCase):
         self.folder.mkdir(parents=True)
         self.apk = self.folder / 'app-release.apk'
         self.apk.write_bytes(b'APK test fixture')
-        self.metadata = {'applicationId': 'org.modernleanback.launcher', 'elements': [
+        self.metadata = {'applicationId': 'org.geminilauncher.tv', 'elements': [
             {'versionName': '1.0.1', 'outputFile': self.apk.name}]}
         self.location = patch.object(collector, '__file__', str(self.root / 'scripts/collect-apk.py'))
         self.location.start()

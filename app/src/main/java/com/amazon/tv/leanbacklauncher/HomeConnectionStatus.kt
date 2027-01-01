@@ -17,7 +17,6 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
-import android.os.Process
 import android.os.StatFs
 import android.provider.Settings
 import android.util.TypedValue
@@ -37,7 +36,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -92,24 +90,28 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun openSystemSettings() {
-        runRootCommand(
-            "am start -n com.amazon.tv.settings.v2/.tv.MainSettingsActivity || am start -a android.settings.SETTINGS",
-            "Opening Settings..."
-        )
+        val cmd = "for act in com.amazon.tv.settings.v2/.tv.MainSettingsActivity " +
+            "com.amazon.tv.settings.v2/.tv.settings.SettingsActivity " +
+            "com.amazon.tv.settings.v2/.tv.my_fire_tv.MyFireTVActivity; do " +
+            "out=\$(am start -n \"\$act\" 2>&1); " +
+            "echo \"\$out\" | grep -qi Error || exit 0; done; " +
+            "out=\$(am start -a com.amazon.device.settings.action.SETTINGS 2>&1); " +
+            "echo \"\$out\" | grep -qi Error || exit 0; " +
+            "am start -a android.settings.SETTINGS"
+        runRootCommand(cmd, "Opening Settings...")
     }
 
     private fun showPowerMenu() {
-        val options = arrayOf("Sleep", "Reboot", "Reboot to Recovery", "Restart Launcher")
+        val options = arrayOf("Turn Off TV", "Reboot", "Restart Launcher")
         AlertDialog.Builder(activity)
             .setTitle("Power Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> runRootCommand("input keyevent 223", "Sleeping...")
+                    0 -> runRootCommand("cmd hdmi_control standby 2>/dev/null; input keyevent 26", "Turning Off TV...")
                     1 -> runRootCommand("reboot", "Rebooting...")
-                    2 -> runRootCommand("reboot recovery", "Rebooting to Recovery...")
-                    3 -> {
-                        activity.finishAffinity()
-                        Process.killProcess(Process.myPid())
+                    2 -> {
+                        val comp = activity.componentName.flattenToShortString()
+                        runRootCommand("am force-stop ${activity.packageName} && am start -n $comp", "Restarting...")
                     }
                 }
             }
@@ -183,26 +185,41 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
 
         val ramPair = createStatCard("RAM", "Loading...", "Clear RAM") {
-            runRootCommand("sync && echo 3 > /proc/sys/vm/drop_caches", "RAM Cleared")
-            updateSystemStats()
+            runRootCommand("am kill-all && sync && echo 3 > /proc/sys/vm/drop_caches", "RAM Cleared", true)
         }
+        val ramCard = ramPair.first.apply { id = View.generateViewId() }
         ramValueView = ramPair.second
 
         val storagePair = createStatCard("STORAGE", "Loading...", "Clear Cache") {
-            runRootCommand("rm -rf /data/data/*/cache/* /sdcard/Android/data/*/cache/*", "Cache Cleared")
-            updateSystemStats()
+            runRootCommand(
+                "pm trim-caches 999G 2>/dev/null; rm -rf /data/data/*/cache/* /sdcard/Android/data/*/cache/* 2>/dev/null",
+                "Cache Cleared",
+                true
+            )
         }
+        val storageCard = storagePair.first.apply { id = View.generateViewId() }
         storageValueView = storagePair.second
 
         val cpuPair = createStatCard("CPU TEMP", "Loading...", "Kill Background") {
-            runRootCommand("am kill-all", "Background Apps Killed")
-            updateSystemStats()
+            runRootCommand("am kill-all", "Background Apps Killed", true)
         }
+        val cpuCard = cpuPair.first.apply { id = View.generateViewId() }
         cpuValueView = cpuPair.second
 
-        bar.addView(ramPair.first)
-        bar.addView(storagePair.first)
-        bar.addView(cpuPair.first)
+        ramCard.nextFocusRightId = storageCard.id
+        storageCard.nextFocusLeftId = ramCard.id
+        storageCard.nextFocusRightId = cpuCard.id
+        cpuCard.nextFocusLeftId = storageCard.id
+
+        ramCard.nextFocusUpId = R.id.main_list_view
+        storageCard.nextFocusUpId = R.id.main_list_view
+        cpuCard.nextFocusUpId = R.id.main_list_view
+
+        activity.findViewById<View>(R.id.main_list_view)?.nextFocusDownId = ramCard.id
+
+        bar.addView(ramCard)
+        bar.addView(storageCard)
+        bar.addView(cpuCard)
 
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -286,7 +303,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
     }
 
-    private fun runRootCommand(cmd: String, toastMsg: String) {
+    private fun runRootCommand(cmd: String, toastMsg: String, refreshAfter: Boolean = false) {
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val ok = try {
                 val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
@@ -300,6 +317,10 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                     if (ok) toastMsg else "Root permission required",
                     Toast.LENGTH_SHORT
                 ).show()
+            }
+            if (refreshAfter) {
+                delay(1000L)
+                updateSystemStats()
             }
         }
     }
@@ -368,7 +389,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             am.getMemoryInfo(mi)
             val totalGb = mi.totalMem / (1024.0 * 1024.0 * 1024.0)
             val usedGb = (mi.totalMem - mi.availMem) / (1024.0 * 1024.0 * 1024.0)
-            String.format(Locale.US, "%.1f / %.1f GB", usedGb, totalGb)
+            String.format(Locale.US, "%.2f / %.1f GB", usedGb, totalGb)
         } catch (_: Exception) {
             "--"
         }
@@ -379,45 +400,37 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             val stat = StatFs(Environment.getDataDirectory().path)
             val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
             val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
-            String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb)
+            String.format(Locale.US, "%.2f / %.1f GB", freeGb, totalGb)
         } catch (_: Exception) {
             "--"
         }
     }
 
     private fun readCpuTempText(): String {
-        val paths = listOf(
-            "/sys/class/thermal/thermal_zone0/temp",
-            "/sys/class/thermal/thermal_zone1/temp",
-            "/sys/class/thermal/thermal_zone2/temp",
-            "/sys/devices/virtual/thermal/thermal_zone0/temp"
-        )
-        for (path in paths) {
-            try {
-                val raw = File(path).readText().trim().toFloatOrNull() ?: continue
-                val celsius = if (raw > 1000f) raw / 1000f else raw
-                if (celsius in 10f..120f) {
-                    return String.format(Locale.US, "%.0f°C", celsius)
-                }
-            } catch (_: Exception) {
-            }
-        }
+        var cpuTemp: Float? = null
+        var maxTemp: Float? = null
         try {
-            val proc = Runtime.getRuntime().exec(
-                arrayOf("su", "-c", "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null")
-            )
+            val cmd = "for z in /sys/class/thermal/thermal_zone*; do " +
+                "echo \"\$(cat \"\$z/type\" 2>/dev/null):\$(cat \"\$z/temp\" 2>/dev/null)\"; done"
+            val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
             val lines = proc.inputStream.bufferedReader().readLines()
             proc.waitFor()
             for (line in lines) {
-                val raw = line.trim().toFloatOrNull() ?: continue
+                val parts = line.split(":")
+                if (parts.size < 2) continue
+                val type = parts[0].trim().lowercase(Locale.US)
+                val raw = parts[1].trim().toFloatOrNull() ?: continue
                 val celsius = if (raw > 1000f) raw / 1000f else raw
-                if (celsius in 10f..120f) {
-                    return String.format(Locale.US, "%.0f°C", celsius)
+                if (celsius !in 15f..115f) continue
+                if (maxTemp == null || celsius > maxTemp) maxTemp = celsius
+                if (type.contains("cpu") || type.contains("soc") || type.contains("mtkts") || type.contains("tsens")) {
+                    if (cpuTemp == null || celsius > cpuTemp) cpuTemp = celsius
                 }
             }
         } catch (_: Throwable) {
         }
-        return "--°C"
+        val result = cpuTemp ?: maxTemp
+        return if (result != null) String.format(Locale.US, "%.0f°C", result) else "--°C"
     }
 
     private fun triggerImmediateCheck() {

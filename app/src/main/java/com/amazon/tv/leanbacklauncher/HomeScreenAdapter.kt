@@ -153,9 +153,7 @@ class HomeScreenAdapter(
         mAppsManager?.setExcludeChannelActivities(hasInputsRow)
         var position = 0
         val enabledCategories = getEnabledCategories(mMainActivity)
-
          {
-            buildRow(
                     if (areFavoritesEnabled(mMainActivity)) {
             buildRow(
                 RowType.FAVORITES,
@@ -166,7 +164,6 @@ class HomeScreenAdapter(
                 R.dimen.home_scroll_size_apps,
                 true
             )
-        }
  }
         if (enabledCategories.contains(AppCategory.VIDEO)) {
             buildRow(

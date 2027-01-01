@@ -19,18 +19,19 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 object Updater {
+    private const val REPO_API_URL = "https://api.github.com/repos/mnh8833596-debug/Gemini-Launcher/releases"
     @Volatile private var newVersion: Release? = null
     private val download = Any()
 
     @Synchronized
     fun check(): Boolean {
         newVersion = null
-        val connection = URL(UpdateReleasePolicy.API_URL).openConnection() as HttpsURLConnection
+        val connection = URL(REPO_API_URL).openConnection() as HttpsURLConnection
         return try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("User-Agent", "ModernLeanback/${BuildConfig.VERSION_NAME}")
+            connection.setRequestProperty("User-Agent", "GeminiLauncher/${BuildConfig.VERSION_NAME}")
             if (connection.responseCode != HttpsURLConnection.HTTP_OK) return false
             val releases = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
                 Gson().fromJson(it, Releases::class.java)
@@ -54,7 +55,7 @@ object Updater {
     private fun downloadApk(release: Release, file: File, onProgress: ((Int) -> Unit)?) {
         val asset = release.assets.firstOrNull {
             UpdateReleasePolicy.isApk(release.tag_name, it.name, it.browser_download_url)
-        } ?: throw IOException("No compatible Modern Leanback APK in this release")
+        } ?: throw IOException("No compatible Gemini Launcher APK in this release")
         val connection = URL(asset.browser_download_url).openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 15_000
@@ -103,7 +104,7 @@ object Updater {
         val context = LauncherApp.context
         val directory = context.getExternalFilesDir(null) ?: context.filesDir
         directory.mkdirs()
-        val destination = File(directory, "ModernLeanback-update.apk")
+        val destination = File(directory, "GeminiLauncher-update.apk")
         downloadApk(release, destination, onProgress)
         try {
             verifyDownloadedApk(destination)

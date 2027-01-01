@@ -68,7 +68,7 @@ class SettingsFragment : LeanbackSettingsFragmentCompat() {
     }
 
     override fun onPreferenceStartInitialScreen() {
-        needRestartHome = false // reset state
+        needRestartHome = false
         val recommendationsOnly = requireActivity().intent
             .getBooleanExtra(SettingsActivity.EXTRA_RECOMMENDATIONS, false)
         startPreferenceFragment(if (recommendationsOnly) RecommendationsPreferenceFragment() else LauncherSettingsFragment())
@@ -115,12 +115,8 @@ class SettingsFragment : LeanbackSettingsFragmentCompat() {
     }
 }
 
-/**
- * The fragment that is embedded in SettingsFragment
- */
 class LauncherSettingsFragment : LeanbackPreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.prefs, rootKey)
 
         for (key in listOf(HomeAppearance.SHOW_WIFI, HomeAppearance.SHOW_BLUETOOTH)) {
@@ -143,13 +139,9 @@ class LauncherSettingsFragment : LeanbackPreferenceFragmentCompat() {
     }
 }
 
-/**
- * The fragment that is defined in prefs.xml
- */
 class VersionPreferenceFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.version_prefs, rootKey)
 
         findPreference<Preference>("update")?.let {
@@ -170,7 +162,6 @@ class VersionPreferenceFragment : LeanbackPreferenceFragmentCompat() {
         }
     }
 
-    // https://developer.android.com/topic/libraries/architecture/coroutines
     override fun onPreferenceTreeClick(preference: Preference?): Boolean {
         if (preference?.key == "update") {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -195,7 +186,6 @@ class VersionPreferenceFragment : LeanbackPreferenceFragmentCompat() {
             val intent = Intent()
             intent.action = Intent.ACTION_VIEW
             intent.addCategory(Intent.CATEGORY_BROWSABLE)
-            // pass the url to intent data
             intent.data = Uri.parse(url)
             try {
                 startActivity(intent)
@@ -206,14 +196,10 @@ class VersionPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     }
 }
 
-/**
- * The fragment that is defined in prefs.xml
- */
 class HomePreferenceFragment : LeanbackPreferenceFragmentCompat() {
     private val appContext = LauncherApp.context
     private val sortingMode = AppsManager.getSavedSortingMode(appContext)
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.home_prefs, rootKey)
         findPreference<Preference>("apps_order")?.apply {
             this.summary =
@@ -231,7 +217,6 @@ class HomePreferenceFragment : LeanbackPreferenceFragmentCompat() {
             } else {
                 AppsManager.saveSortingMode(appContext, AppsManager.SortingMode.FIXED)
                 preference.summary = getString(R.string.fixed_order_action_description)
-
             }
             return true
         }
@@ -239,9 +224,6 @@ class HomePreferenceFragment : LeanbackPreferenceFragmentCompat() {
     }
 }
 
-/**
- * The fragment that is defined in prefs.xml
- */
 class HiddenPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         loadApps()
@@ -281,9 +263,6 @@ class HiddenPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     }
 }
 
-/**
- * The fragment that is defined in prefs.xml
- */
 class RecommendationsPreferenceFragment : LeanbackPreferenceFragmentCompat(),
     RecommendationsPreferenceManager.LoadRecommendationPackagesCallback {
     private var mPreferenceManager: RecommendationsPreferenceManager? = null
@@ -339,10 +318,8 @@ class RecommendationsPreferenceFragment : LeanbackPreferenceFragmentCompat(),
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         for (source in info.orEmpty()) {
             val pkg = source.packageName ?: continue
-            // Prime's supplied suggestions do not expose a reliable resume feed on Fire OS 6.
             if (!forYou && pkg in RecommendationRows.primePackages) continue
 
-            // Preserve each source's previous state before it can be enabled independently per row.
             val editor = preferences.edit()
             for (row in listOf(false, true)) {
                 val key = RecommendationRows.sourceKey(row, pkg)
@@ -414,7 +391,6 @@ class RecommendationsPreferenceFragment : LeanbackPreferenceFragmentCompat(),
         val context = requireContext()
         val session = Jellyfin.session(context)
         if (session == null) { openJellyfinSettings(); return false }
-        // Each row's checkbox controls its own source; disabling resume must not disable For You.
         if (enabled && !session.enabled) Jellyfin.save(context, session.copy(enabled = true))
         return true
     }
@@ -447,12 +423,8 @@ class RecommendationsPreferenceFragment : LeanbackPreferenceFragmentCompat(),
     }
 }
 
-/**
- * The fragment that is defined in home_prefs.xml
- */
 class BannersPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.banners_prefs, rootKey)
         for (key in listOf(HomeAppearance.APP_SHAPE, HomeAppearance.RECOMMENDATION_SHAPE)) {
             findPreference<ListPreference>(key)?.apply {
@@ -473,21 +445,15 @@ class BannersPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     }
 
     override fun onPreferenceTreeClick(preference: Preference?): Boolean {
-        // refresh home broadcast
         if (preference !is ListPreference) SettingsFragment.needRestartHome = true
         return super.onPreferenceTreeClick(preference)
     }
 }
 
-/**
- * The fragment that is defined in home_prefs.xml
- */
 class AppRowsPreferenceFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.rows_prefs, rootKey)
-        // Continue watching and For you each have their own source settings.
         findPreference<PreferenceScreen>("rows_prefs")
             ?.removePreferenceRecursively(getString(R.string.pref_enable_recommendations_row))
     }
@@ -500,24 +466,18 @@ class AppRowsPreferenceFragment : LeanbackPreferenceFragmentCompat() {
             if (enabled && FireTVUtils.isAmazonNotificationsEnabled(ctx)) {
                 LauncherApp.toast(getString(R.string.recs_warning_sale))
             }
-            // refresh home broadcast
             SettingsFragment.needRestartHome = true
             return true
         }
-        // refresh home broadcast
         SettingsFragment.needRestartHome = true
         return super.onPreferenceTreeClick(preference)
     }
 }
 
-/**
- * The fragment that is defined in home_prefs.xml
- */
 class WallpaperFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onResume() {
         super.onResume()
-        // check permissions
         Permission.isReadStoragePermissionGranted(requireActivity())
         findPreference<Preference>("select_wallpaper")?.apply {
             this.summary = getWallpaperDesc(context)
@@ -525,7 +485,6 @@ class WallpaperFragment : LeanbackPreferenceFragmentCompat() {
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        // Load the prefs from an XML resource
         setPreferencesFromResource(R.xml.wallpaper_prefs, rootKey)
 
         findPreference<Preference>("select_wallpaper")?.apply {
@@ -535,6 +494,16 @@ class WallpaperFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onPreferenceTreeClick(preference: Preference?): Boolean {
         return when (preference?.key) {
+            "pure_black_wallpaper" -> {
+                val context = requireContext()
+                PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit()
+                    .putString("wallpaper_image", "pure_black")
+                    .apply()
+                SettingsFragment.needRestartHome = true
+                fragmentManager?.popBackStack()
+                true
+            }
             "reset_wallpaper" -> {
                 resetWallpaper()
                 fragmentManager?.popBackStack()
@@ -556,7 +525,6 @@ class WallpaperFragment : LeanbackPreferenceFragmentCompat() {
                 e.printStackTrace()
             }
         }
-        // refresh home broadcast
         SettingsFragment.needRestartHome = true
         return true
     }
@@ -564,21 +532,14 @@ class WallpaperFragment : LeanbackPreferenceFragmentCompat() {
     private fun getWallpaperDesc(context: Context): String {
         val pref = PreferenceManager.getDefaultSharedPreferences(context)
         val imagePath = pref.getString("wallpaper_image", "")
-        return if (!imagePath.isNullOrEmpty()) {
+        return if (!imagePath.isNullOrEmpty() && imagePath != "pure_black") {
             imagePath
         } else {
-            val file = File(context.getExternalFilesDir(null), "background.jpg")
-            if (file.canRead()) {
-                file.toString()
-            }
             getString(R.string.select_wallpaper_action_desc)
         }
     }
 }
 
-/**
- * The fragment that is defined in wallpaper_prefs.xml
- */
 class FileListFragment : LeanbackPreferenceFragmentCompat() {
 
     private var screen: PreferenceScreen? = null
@@ -587,7 +548,6 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
         private var rootPath: String? = null
         private var dirName: String? = null
 
-        /* Action ID definition */
         private const val KEY_BACK = 1
         private const val KEY_DIR = 2
         private const val KEY_SELECT = 3
@@ -595,7 +555,7 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onResume() {
         super.onResume()
-        if (fragmentManager?.backStackEntryCount == 3) // 3 on root dir
+        if (fragmentManager?.backStackEntryCount == 3)
             rootPath = Environment.getExternalStorageDirectory().absolutePath
     }
 
@@ -656,7 +616,6 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
         }
         val prefs = ArrayList<Preference>()
 
-        // back
         val backPref = Preference(context)
         backPref.key = KEY_BACK.toString()
         backPref.title = getString(R.string.goback)
@@ -664,7 +623,6 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
             ResourcesCompat.getDrawable(resources, R.drawable.ic_twotone_arrow_back_24, null)
         prefs.add(backPref)
 
-        // directories
         if (folders.size > 0)
             folders.forEach {
                 val dirPref = Preference(context)
@@ -679,7 +637,6 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
                 prefs.add(dirPref)
             }
 
-        // images
         if (images.size > 0)
             images.forEach {
                 val imagePref = Preference(context)
@@ -710,7 +667,6 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
                 prefs.add(imagePref)
             }
 
-        // apply
         if (prefs.isNotEmpty()) {
             for (pref in prefs) {
                 screen?.addPreference(pref)
@@ -749,15 +705,11 @@ class FileListFragment : LeanbackPreferenceFragmentCompat() {
     private fun setWallpaper(context: Context?, image: String): Boolean {
         val pref = PreferenceManager.getDefaultSharedPreferences(context)
         if (image.isNotEmpty()) pref.edit().putString("wallpaper_image", image).apply()
-        // refresh home broadcast
         SettingsFragment.needRestartHome = true
         return true
     }
 }
 
-/**
- * The fragment that is defined in prefs.xml
- */
 class WeatherPreferenceFragment : LeanbackPreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -845,7 +797,6 @@ class WeatherPreferenceFragment : LeanbackPreferenceFragmentCompat() {
         }
     }
 }
-
 
 class RowOrderPreferenceFragment : LeanbackPreferenceFragmentCompat() {
     private var moving: com.amazon.tv.firetv.leanbacklauncher.apps.RowType? = null

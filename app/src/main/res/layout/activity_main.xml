@@ -33,6 +33,7 @@
         <com.amazon.tv.leanbacklauncher.HomeRowsGridView
             android:id="@id/main_list_view"
             app:focusOutFront="true"
+            app:focusOutEnd="true"
             android:layout_width="fill_parent"
             android:layout_height="fill_parent"
             android:clipChildren="false"

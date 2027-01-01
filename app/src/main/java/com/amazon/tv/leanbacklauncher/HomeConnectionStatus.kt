@@ -92,11 +92,10 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun openSystemSettings() {
-        try {
-            activity.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            runRootCommand("am start -a android.settings.SETTINGS", "Opening Settings...")
-        }
+        runRootCommand(
+            "am start -n com.amazon.tv.settings.v2/.tv.MainSettingsActivity || am start -a android.settings.SETTINGS",
+            "Opening Settings..."
+        )
     }
 
     private fun showPowerMenu() {
@@ -292,7 +291,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             val ok = try {
                 val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
                 proc.waitFor() == 0
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 false
             }
             withContext(Dispatchers.Main) {
@@ -390,6 +389,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         val paths = listOf(
             "/sys/class/thermal/thermal_zone0/temp",
             "/sys/class/thermal/thermal_zone1/temp",
+            "/sys/class/thermal/thermal_zone2/temp",
             "/sys/devices/virtual/thermal/thermal_zone0/temp"
         )
         for (path in paths) {
@@ -401,6 +401,21 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
                 }
             } catch (_: Exception) {
             }
+        }
+        try {
+            val proc = Runtime.getRuntime().exec(
+                arrayOf("su", "-c", "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null")
+            )
+            val lines = proc.inputStream.bufferedReader().readLines()
+            proc.waitFor()
+            for (line in lines) {
+                val raw = line.trim().toFloatOrNull() ?: continue
+                val celsius = if (raw > 1000f) raw / 1000f else raw
+                if (celsius in 10f..120f) {
+                    return String.format(Locale.US, "%.0f°C", celsius)
+                }
+            }
+        } catch (_: Throwable) {
         }
         return "--°C"
     }

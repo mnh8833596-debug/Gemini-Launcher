@@ -8,7 +8,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -47,14 +50,20 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     private val bluetooth = (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private var wifiButton: ImageButton? = null
     private var bluetoothButton: ImageButton? = null
+    private var statusDotContainer: FrameLayout? = null
     private var statusDot: View? = null
-    private var vpnBadge: TextView? = null
+    private var vpnLockContainer: FrameLayout? = null
+    private var vpnLockView: LockIconView? = null
+    private var topTooltipView: TextView? = null
     private var ramValueView: TextView? = null
     private var storageValueView: TextView? = null
     private var cpuValueView: TextView? = null
     private var registered = false
     private var monitorJob: Job? = null
     private var statsJob: Job? = null
+
+    private var netStatusText = "Reconnecting"
+    private var vpnStatusText = "Disconnected"
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -76,21 +85,64 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             setOnClickListener { intent?.let(activity::startActivity) }
         }
 
-        status.post {
-            status.findViewById<ImageButton>(R.id.home_settings_button)?.setOnClickListener {
-                openSystemSettings()
-            }
-            status.findViewById<ImageButton>(R.id.home_power_button)?.setOnClickListener {
-                showPowerMenu()
-            }
-        }
-
         setupTopCenterOverlay()
         setupBottomDashboard()
+
+        status.post {
+            val editBtn = status.findViewById<ImageButton>(R.id.home_edit_button)
+            val settingsBtn = status.findViewById<ImageButton>(R.id.home_settings_button)
+            val powerBtn = status.findViewById<ImageButton>(R.id.home_power_button)
+
+            attachTooltip(editBtn) { "Edit Launcher" }
+            attachTooltip(settingsBtn) { "System Settings" }
+            attachTooltip(powerBtn) { "Power" }
+
+            settingsBtn?.setOnClickListener { openSystemSettings() }
+            powerBtn?.setOnClickListener { showPowerMenu() }
+        }
+
         update()
     }
 
+    private fun attachTooltip(view: View?, textProvider: () -> String) {
+        view ?: return
+        val existing = view.onFocusChangeListener
+        view.setOnFocusChangeListener { v, hasFocus ->
+            existing?.onFocusChange(v, hasFocus)
+            if (hasFocus) {
+                showTooltip(textProvider())
+            } else {
+                v.post {
+                    val focused = activity.currentFocus
+                    if (focused != statusDotContainer &&
+                        focused != vpnLockContainer &&
+                        focused?.id != R.id.home_edit_button &&
+                        focused?.id != R.id.home_settings_button &&
+                        focused?.id != R.id.home_power_button
+                    ) {
+                        topTooltipView?.visibility = View.GONE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showTooltip(text: String) {
+        topTooltipView?.apply {
+            this.text = text
+            visibility = View.VISIBLE
+        }
+    }
+
     private fun openSystemSettings() {
+        val launchIntent = activity.packageManager.getLaunchIntentForPackage("com.amazon.tv.settings.v2")
+        if (launchIntent != null) {
+            try {
+                activity.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Exception) {
+            }
+        }
         val cmd = "am start -a android.settings.SETTINGS 2>/dev/null || " +
             "monkey -p com.amazon.tv.settings.v2 -c android.intent.category.LAUNCHER 1 2>/dev/null"
         runRootCommand(cmd, "Opening Settings...")
@@ -123,54 +175,123 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         contentRoot.findViewWithTag<View>(OVERLAY_TAG)?.let { contentRoot.removeView(it) }
 
-        val container = LinearLayout(activity).apply {
+        val wrapper = LinearLayout(activity).apply {
             tag = OVERLAY_TAG
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        val iconsRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isFocusable = false
-            isClickable = false
+            clipChildren = false
+            clipToPadding = false
         }
 
-        val dotSize = dp(10)
+        val dotBox = FrameLayout(activity).apply {
+            id = View.generateViewId()
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = createPillFocusSelector()
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            nextFocusDownId = R.id.main_list_view
+        }
+
         val dot = View(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(dotSize, dotSize)
+            layoutParams = FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER)
             background = createCircleDrawable(COLOR_ORANGE)
         }
+        dotBox.addView(dot)
 
-        val badge = TextView(activity).apply {
+        val lockBox = FrameLayout(activity).apply {
+            id = View.generateViewId()
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = createPillFocusSelector()
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+            visibility = View.GONE
+            nextFocusDownId = R.id.main_list_view
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(6)
+            }
+        }
+
+        val lock = LockIconView(activity).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
+            lockColor = COLOR_RED
+        }
+        lockBox.addView(lock)
+
+        dotBox.nextFocusRightId = lockBox.id
+        lockBox.nextFocusLeftId = dotBox.id
+
+        attachTooltip(dotBox) { netStatusText }
+        attachTooltip(lockBox) { vpnStatusText }
+
+        iconsRow.addView(dotBox)
+        iconsRow.addView(lockBox)
+
+        val tooltip = TextView(activity).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setPadding(dp(10), dp(3), dp(10), dp(3))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#CC1B5E20"))
-                setStroke(dp(1), Color.parseColor("#66BB6A"))
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#D9181C24"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
             }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp(8)
+                topMargin = dp(4)
             }
         }
 
-        container.addView(dot)
-        container.addView(badge)
+        wrapper.addView(iconsRow)
+        wrapper.addView(tooltip)
 
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply {
-            topMargin = dp(18)
+            topMargin = dp(14)
         }
 
-        contentRoot.addView(container, params)
+        contentRoot.addView(wrapper, params)
+        statusDotContainer = dotBox
         statusDot = dot
-        vpnBadge = badge
+        vpnLockContainer = lockBox
+        vpnLockView = lock
+        topTooltipView = tooltip
+    }
+
+    private fun createPillFocusSelector(): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#33FFFFFF"))
+            setStroke(dp(1), Color.parseColor("#99FFFFFF"))
+        }
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
     }
 
     private fun setupBottomDashboard() {
@@ -440,12 +561,43 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         }
     }
 
+    private fun hasInstalledVpnApp(): Boolean {
+        val pm = activity.packageManager
+        val known = listOf(
+            "com.nordvpn.android",
+            "net.mullvad.mullvadvpn",
+            "ch.protonvpn.android",
+            "com.surfshark.vpnclient.android",
+            "com.expressvpn.vpn",
+            "com.wireguard.android",
+            "de.blinkt.openvpn"
+        )
+        return known.any { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     private suspend fun checkInternetAndVpn() {
         val hasNetwork = isNetworkConnected()
+        val vpnInstalled = hasInstalledVpnApp()
+
         if (!hasNetwork) {
             withContext(Dispatchers.Main) {
                 statusDot?.background = createCircleDrawable(COLOR_RED)
-                vpnBadge?.visibility = View.GONE
+                netStatusText = "Disconnected"
+                if (vpnInstalled) {
+                    vpnLockContainer?.visibility = View.VISIBLE
+                    vpnLockView?.lockColor = COLOR_RED
+                    vpnStatusText = "Disconnected"
+                } else {
+                    vpnLockContainer?.visibility = View.GONE
+                }
+                refreshActiveTooltip()
             }
             return
         }
@@ -456,23 +608,43 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
         withContext(Dispatchers.Main) {
             if (result == null) {
                 statusDot?.background = createCircleDrawable(COLOR_ORANGE)
+                netStatusText = "Reconnecting"
                 if (localVpn) {
-                    vpnBadge?.text = "VPN"
-                    vpnBadge?.visibility = View.VISIBLE
+                    vpnLockContainer?.visibility = View.VISIBLE
+                    vpnLockView?.lockColor = COLOR_GREEN
+                    vpnStatusText = "Connected"
+                } else if (vpnInstalled) {
+                    vpnLockContainer?.visibility = View.VISIBLE
+                    vpnLockView?.lockColor = COLOR_RED
+                    vpnStatusText = "Disconnected"
                 } else {
-                    vpnBadge?.visibility = View.GONE
+                    vpnLockContainer?.visibility = View.GONE
                 }
             } else {
                 statusDot?.background = createCircleDrawable(COLOR_GREEN)
+                netStatusText = "Connected"
                 val isVpn = localVpn || result.isLikelyVpn
                 if (isVpn) {
-                    val code = result.countryCode.ifBlank { "ON" }
-                    vpnBadge?.text = "VPN • $code"
-                    vpnBadge?.visibility = View.VISIBLE
+                    val code = result.countryCode.ifBlank { "" }
+                    vpnLockContainer?.visibility = View.VISIBLE
+                    vpnLockView?.lockColor = COLOR_GREEN
+                    vpnStatusText = if (code.isNotEmpty()) "Connected • $code" else "Connected"
+                } else if (vpnInstalled) {
+                    vpnLockContainer?.visibility = View.VISIBLE
+                    vpnLockView?.lockColor = COLOR_RED
+                    vpnStatusText = "Disconnected"
                 } else {
-                    vpnBadge?.visibility = View.GONE
+                    vpnLockContainer?.visibility = View.GONE
                 }
             }
+            refreshActiveTooltip()
+        }
+    }
+
+    private fun refreshActiveTooltip() {
+        when (activity.currentFocus) {
+            statusDotContainer -> showTooltip(netStatusText)
+            vpnLockContainer -> showTooltip(vpnStatusText)
         }
     }
 
@@ -590,6 +762,37 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             value.toFloat(),
             activity.resources.displayMetrics
         ).toInt()
+    }
+
+    private class LockIconView(context: Context) : View(context) {
+        var lockColor: Int = COLOR_RED
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val shacklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            bodyPaint.color = lockColor
+            shacklePaint.color = lockColor
+            shacklePaint.strokeWidth = w * 0.14f
+
+            val shackleRect = RectF(w * 0.28f, h * 0.10f, w * 0.72f, h * 0.56f)
+            canvas.drawArc(shackleRect, 180f, 180f, false, shacklePaint)
+
+            val bodyRect = RectF(w * 0.16f, h * 0.44f, w * 0.84f, h * 0.92f)
+            canvas.drawRoundRect(bodyRect, w * 0.14f, w * 0.14f, bodyPaint)
+        }
     }
 
     companion object {

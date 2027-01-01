@@ -153,8 +153,7 @@ class HomeScreenAdapter(
         mAppsManager?.setExcludeChannelActivities(hasInputsRow)
         var position = 0
         val enabledCategories = getEnabledCategories(mMainActivity)
-         {
-                    if (areFavoritesEnabled(mMainActivity)) {
+                            if (areFavoritesEnabled(mMainActivity)) {
             buildRow(
                 RowType.FAVORITES,
                 position++,
@@ -164,8 +163,9 @@ class HomeScreenAdapter(
                 R.dimen.home_scroll_size_apps,
                 true
             )
- }
-        if (enabledCategories.contains(AppCategory.VIDEO)) {
+        }
+              if (enabledCategories.contains(AppCategory.VIDEO)) {
+                                        
             buildRow(
                 RowType.VIDEO,
                 position++,
@@ -792,4 +792,3 @@ class HomeScreenAdapter(
         mPartnerAdapter?.dump(prefix, writer)
     }
 }
-    }

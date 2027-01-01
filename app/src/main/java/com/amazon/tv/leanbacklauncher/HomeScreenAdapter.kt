@@ -65,12 +65,10 @@ class HomeScreenAdapter(
     private val mMainActivity: MainActivity = Preconditions.checkNotNull(context)
     private val mPartnerAdapter: PartnerAdapter?
     private var mReceiver: BroadcastReceiver? = null
-    val recommendationsAdapter: NotificationsAdapter? = notificationsAdapter
-    val forYouAdapter: NotificationsAdapter? = if (RecommendationRows.enabled(context, true))
-        NotificationsAdapter(context, true) else null
-    private val recommendationAdapters = listOfNotNull(
-        recommendationsAdapter?.takeIf { RecommendationRows.enabled(context, false) },
-        forYouAdapter,
+        val recommendationsAdapter: NotificationsAdapter? = null
+    val forYouAdapter: NotificationsAdapter? = null
+    private val recommendationAdapters = emptyList<NotificationsAdapter>()
+,
     )
     private val mScrollManager: HomeScrollManager = Preconditions.checkNotNull(scrollMgr)
     private val mVisRowsList: ArrayList<HomeScreenRow> = ArrayList<HomeScreenRow>(7)
@@ -158,7 +156,7 @@ class HomeScreenAdapter(
         var position = 0
         val enabledCategories = getEnabledCategories(mMainActivity)
 
-        if (RecommendationRows.enabled(mMainActivity, false)) {
+         {
             buildRow(
                 RowType.NOTIFICATIONS,
                 position++,
@@ -175,7 +173,7 @@ class HomeScreenAdapter(
                 null, null, R.dimen.home_scroll_size_notifications, false
             )
         }
-        if (areFavoritesEnabled(mMainActivity)) {
+        {
             buildRow(
                 RowType.FAVORITES,
                 position++,

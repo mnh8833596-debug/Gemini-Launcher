@@ -135,17 +135,10 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun openSystemSettings() {
-        val launchIntent = activity.packageManager.getLaunchIntentForPackage("com.amazon.tv.settings.v2")
-        if (launchIntent != null) {
-            try {
-                activity.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return
-            } catch (_: Exception) {
-            }
-        }
-        val cmd = "am start -a android.settings.SETTINGS 2>/dev/null || " +
-            "monkey -p com.amazon.tv.settings.v2 -c android.intent.category.LAUNCHER 1 2>/dev/null"
-        runRootCommand(cmd, "Opening Settings...")
+        runRootCommand(
+            "am start -n com.amazon.tv.settings.v2/.tv.device.DeviceActivity",
+            "Opening Settings..."
+        )
     }
 
     private fun showPowerMenu() {

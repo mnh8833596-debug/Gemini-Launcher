@@ -76,12 +76,13 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             setOnClickListener { intent?.let(activity::startActivity) }
         }
 
-        status.findViewById<ImageButton>(R.id.home_settings_button)?.setOnClickListener {
-            openSystemSettings()
-        }
-
-        status.findViewById<ImageButton>(R.id.home_power_button)?.setOnClickListener {
-            showPowerMenu()
+        status.post {
+            status.findViewById<ImageButton>(R.id.home_settings_button)?.setOnClickListener {
+                openSystemSettings()
+            }
+            status.findViewById<ImageButton>(R.id.home_power_button)?.setOnClickListener {
+                showPowerMenu()
+            }
         }
 
         setupTopCenterOverlay()
@@ -90,14 +91,8 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
     }
 
     private fun openSystemSettings() {
-        val cmd = "for act in com.amazon.tv.settings.v2/.tv.MainSettingsActivity " +
-            "com.amazon.tv.settings.v2/.tv.settings.SettingsActivity " +
-            "com.amazon.tv.settings.v2/.tv.my_fire_tv.MyFireTVActivity; do " +
-            "out=\$(am start -n \"\$act\" 2>&1); " +
-            "echo \"\$out\" | grep -qi Error || exit 0; done; " +
-            "out=\$(am start -a com.amazon.device.settings.action.SETTINGS 2>&1); " +
-            "echo \"\$out\" | grep -qi Error || exit 0; " +
-            "am start -a android.settings.SETTINGS"
+        val cmd = "am start -a android.settings.SETTINGS 2>/dev/null || " +
+            "monkey -p com.amazon.tv.settings.v2 -c android.intent.category.LAUNCHER 1 2>/dev/null"
         runRootCommand(cmd, "Opening Settings...")
     }
 
@@ -107,7 +102,13 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             .setTitle("Power Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> runRootCommand("cmd hdmi_control standby 2>/dev/null; input keyevent 26", "Turning Off TV...")
+                    0 -> runRootCommand(
+                        "settings put global hdmi_control_enabled 1; " +
+                            "settings put global hdmi_control_auto_device_off_enabled 1; " +
+                            "cmd hdmi_control standby 2>/dev/null; " +
+                            "input keyevent 223",
+                        "Turning Off TV..."
+                    )
                     1 -> runRootCommand("reboot", "Rebooting...")
                     2 -> {
                         val comp = activity.componentName.flattenToShortString()

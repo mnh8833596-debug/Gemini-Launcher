@@ -14,7 +14,7 @@ A clean, lightweight, root-enabled TV launcher engineered for rooted **Fire OS 8
 - Grant Superuser permission when prompted.
 
 ## Download
-Grab the latest APK from the **[Releases](https://github.com/mnh8833596-debug/Gemini-Launcher/releases/latest)** page.
+Grab the latest APK from the **[Releases](https://github.com/Palestine19941948/Gemini-Launcher/releases/latest)** page.
 
 ## Credits
 Based on the open-source work of [tsynik/LeanbackLauncher](https://github.com/tsynik/LeanbackLauncher) and [Ranatos/ModernLeanback](https://github.com/Ranatos/ModernLeanback).

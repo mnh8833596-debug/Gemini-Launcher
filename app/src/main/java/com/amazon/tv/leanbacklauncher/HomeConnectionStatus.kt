@@ -920,7 +920,7 @@ internal class HomeConnectionStatus(private val activity: MainActivity) {
             } else {
                 statusDot?.background = createCircleDrawable(COLOR_GREEN)
                 netStatusText = "Connected"
-                val isVpn = localVpn || result.isLikelyVpn
+                val isVpn = result.isLikelyVpn
                 if (isVpn) {
                     val code = result.countryCode.ifBlank { "" }
                     vpnLockContainer?.visibility = View.VISIBLE
